@@ -6,26 +6,26 @@ import pytest
 
 def _reload_for_txn():
     """Перезагружает зависимости транзакций."""
-    if "jdbc_oracle_mcp.config" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.config"])
-    if "jdbc_oracle_mcp.schema_pool" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.schema_pool"])
-    if "jdbc_oracle_mcp.connection" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.connection"])
-    if "jdbc_oracle_mcp.transaction" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.transaction"])
+    if "jdbc_oracle_mcp.core.config" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.core.config"])
+    if "jdbc_oracle_mcp.db.schema_pool" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.db.schema_pool"])
+    if "jdbc_oracle_mcp.db.connection" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.db.connection"])
+    if "jdbc_oracle_mcp.db.transaction" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.db.transaction"])
 
 
 class TestBeginTransaction:
     def test_begin_sets_state(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import (
+        from jdbc_oracle_mcp.db.transaction import (
             begin_transaction,
             get_active_connection,
             get_active_schema,
             _clear_transaction,
         )
-        with patch("jdbc_oracle_mcp.transaction.get_connection") as mock_get_conn:
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
             mock_get_conn.return_value = MagicMock()
             begin_transaction("TESTSCHEMA")
             assert get_active_connection() is not None
@@ -34,11 +34,11 @@ class TestBeginTransaction:
 
     def test_begin_double_raises(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import (
+        from jdbc_oracle_mcp.db.transaction import (
             begin_transaction,
             _clear_transaction,
         )
-        with patch("jdbc_oracle_mcp.transaction.get_connection") as mock_get_conn:
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
             mock_get_conn.return_value = MagicMock()
             begin_transaction("TESTSCHEMA")
             with pytest.raises(ValueError):
@@ -47,7 +47,7 @@ class TestBeginTransaction:
 
     def test_begin_invalid_schema(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import begin_transaction
+        from jdbc_oracle_mcp.db.transaction import begin_transaction
         with pytest.raises(ValueError):
             begin_transaction("BADSCHEMA")
 
@@ -55,13 +55,13 @@ class TestBeginTransaction:
 class TestCommitTransaction:
     def test_commit_clears_state(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import (
+        from jdbc_oracle_mcp.db.transaction import (
             begin_transaction,
             commit_transaction,
             get_active_connection,
             _clear_transaction,
         )
-        with patch("jdbc_oracle_mcp.transaction.get_connection") as mock_get_conn:
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
             mock_conn = MagicMock()
             mock_get_conn.return_value = mock_conn
             begin_transaction("TESTSCHEMA")
@@ -72,7 +72,7 @@ class TestCommitTransaction:
 
     def test_commit_without_begin(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import commit_transaction
+        from jdbc_oracle_mcp.db.transaction import commit_transaction
         with pytest.raises(ValueError):
             commit_transaction()
 
@@ -80,13 +80,13 @@ class TestCommitTransaction:
 class TestRollbackTransaction:
     def test_rollback_clears_state(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import (
+        from jdbc_oracle_mcp.db.transaction import (
             begin_transaction,
             rollback_transaction,
             get_active_connection,
             _clear_transaction,
         )
-        with patch("jdbc_oracle_mcp.transaction.get_connection") as mock_get_conn:
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
             mock_conn = MagicMock()
             mock_get_conn.return_value = mock_conn
             begin_transaction("TESTSCHEMA")
@@ -97,6 +97,6 @@ class TestRollbackTransaction:
 
     def test_rollback_without_begin(self, readwrite_env):
         _reload_for_txn()
-        from jdbc_oracle_mcp.transaction import rollback_transaction
+        from jdbc_oracle_mcp.db.transaction import rollback_transaction
         with pytest.raises(ValueError):
             rollback_transaction()

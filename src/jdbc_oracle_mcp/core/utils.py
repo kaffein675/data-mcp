@@ -1,7 +1,7 @@
 """
 Утилиты: форматирование, лимиты, метаданные таблиц.
 """
-from jdbc_oracle_mcp.config import DEFAULT_ROW_LIMIT
+from jdbc_oracle_mcp.core.config import DEFAULT_ROW_LIMIT
 
 
 def format_table(columns: list, rows: list) -> str:

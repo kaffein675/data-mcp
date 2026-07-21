@@ -4,7 +4,7 @@ MCP-сервер для подключения AI-агентов к Oracle 10g X
 
 ## Системные требования
 
-- Python 3.8+
+- Python 3.14+
 - JVM (Java Runtime Environment) — требуется для JayDeBeApi
 - Oracle JDBC driver (ojdbc8.jar или совместимый)
 

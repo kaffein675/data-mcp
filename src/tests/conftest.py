@@ -70,7 +70,7 @@ def clear_transaction_state():
     """Сбрасывает состояние транзакции после каждого теста."""
     yield
     try:
-        from jdbc_oracle_mcp.transaction import _clear_transaction
+        from jdbc_oracle_mcp.db.transaction import _clear_transaction
         _clear_transaction()
     except Exception:
         pass

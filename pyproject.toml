@@ -17,10 +17,10 @@ dependencies = [
 test = ["pytest>=7.0", "pytest-mock>=3.10"]
 
 [project.scripts]
-jdbc-oracle-mcp = "jdbc_oracle_mcp.server:main"
+jdbc-oracle-mcp = "jdbc_oracle_mcp.core.server:main"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["src/tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 

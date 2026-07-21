@@ -6,19 +6,19 @@ import pytest
 
 def _reload_config():
     """Перезагружает config с учётом текущих env vars."""
-    if "jdbc_oracle_mcp.config" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.config"])
+    if "jdbc_oracle_mcp.core.config" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.core.config"])
 
 
 class TestMcpModeParsing:
     def test_default_mode_is_readonly(self, readonly_env):
-        from jdbc_oracle_mcp.config import mcp_mode, McpMode
+        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readonly
         assert not mcp_mode.can_write
 
     def test_readwrite_mode_parsed(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.config import mcp_mode, McpMode
+        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readwrite
         assert mcp_mode.can_write
 
@@ -41,27 +41,27 @@ class TestMcpModeParsing:
         os.environ["ORACLE_PASSWORD"] = "p"
 
         _reload_config()
-        from jdbc_oracle_mcp.config import mcp_mode, McpMode
+        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readonly
 
 
 class TestWriteSchemas:
     def test_write_schemas_parsed(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.config import WRITE_SCHEMAS
+        from jdbc_oracle_mcp.core.config import WRITE_SCHEMAS
         assert "TESTSCHEMA" in WRITE_SCHEMAS
         assert "OTHERSCHEMA" in WRITE_SCHEMAS
 
     def test_is_schema_writable_in_readwrite(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.config import is_schema_writable
+        from jdbc_oracle_mcp.core.config import is_schema_writable
         assert is_schema_writable("TESTSCHEMA") is True
         assert is_schema_writable("TESTSCHEMA".lower()) is True
         assert is_schema_writable("BADSCHEMA") is False
 
     def test_readonly_blocks_write(self, readonly_env):
         _reload_config()
-        from jdbc_oracle_mcp.config import is_schema_writable
+        from jdbc_oracle_mcp.core.config import is_schema_writable
         assert is_schema_writable("ANYSCHEMA") is False
 
 
@@ -71,7 +71,7 @@ class TestValidateConfig:
         # URL, USER, PASSWORD missing
         with pytest.raises(SystemExit):
             _reload_config()
-            from jdbc_oracle_mcp.config import validate_config
+            from jdbc_oracle_mcp.core.config import validate_config
             validate_config()
 
     def test_readwrite_without_schemas_exits(self, env_cleanup):
@@ -84,10 +84,10 @@ class TestValidateConfig:
 
         with pytest.raises(SystemExit):
             _reload_config()
-            from jdbc_oracle_mcp.config import validate_config
+            from jdbc_oracle_mcp.core.config import validate_config
             validate_config()
 
     def test_valid_config_passes(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.config import validate_config
+        from jdbc_oracle_mcp.core.config import validate_config
         validate_config()

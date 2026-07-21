@@ -7,11 +7,11 @@ from typing import Optional
 
 import jaydebeapi
 
-from jdbc_oracle_mcp.app import mcp
-from jdbc_oracle_mcp.config import register_write_tool
-from jdbc_oracle_mcp.connection import get_connection
-from jdbc_oracle_mcp.schema_pool import validate_write_schema
-from jdbc_oracle_mcp.security import validate_identifier
+from jdbc_oracle_mcp.core.app import mcp
+from jdbc_oracle_mcp.core.config import register_write_tool
+from jdbc_oracle_mcp.db.connection import get_connection
+from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+from jdbc_oracle_mcp.core.security import validate_identifier
 
 logger = logging.getLogger(__name__)
 

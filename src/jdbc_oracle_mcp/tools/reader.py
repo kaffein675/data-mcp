@@ -4,11 +4,11 @@ Read-only инструменты: схема, описание таблиц, в�
 import logging
 from typing import Optional
 
-from jdbc_oracle_mcp.app import mcp
-from jdbc_oracle_mcp.config import DEFAULT_ROW_LIMIT
-from jdbc_oracle_mcp.connection import get_connection
-from jdbc_oracle_mcp.utils import format_table, apply_row_limit
-from jdbc_oracle_mcp.schema_pool import format_write_schemas
+from jdbc_oracle_mcp.core.app import mcp
+from jdbc_oracle_mcp.core.config import DEFAULT_ROW_LIMIT
+from jdbc_oracle_mcp.db.connection import get_connection
+from jdbc_oracle_mcp.core.utils import format_table, apply_row_limit
+from jdbc_oracle_mcp.db.schema_pool import format_write_schemas
 
 logger = logging.getLogger(__name__)
 
