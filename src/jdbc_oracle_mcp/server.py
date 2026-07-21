@@ -2,24 +2,24 @@
 MCP-сервер для Oracle 10g XE через JDBC (JayDeBeApi).
 Адаптирован для Apple Silicon + старая БД.
 
-Безопасный read-only доступ к Oracle 10g Express Edition.
-Поддерживает только SELECT-запросы. Oracle 10g XE.
-
+Поддерживает режимы: readonly (default) и readwrite.
 JDBC driver должен быть размещён пользователем и указан через ORACLE_JDBC_JAR.
 """
-import os
 import logging
 from typing import Optional
 from fastmcp import FastMCP
 import jaydebeapi
 
-# ==================== КОНФИГУРАЦИЯ ====================
-JDBC_JAR = os.environ.get("ORACLE_JDBC_JAR")
-JDBC_URL = os.environ.get("ORACLE_JDBC_URL")
-USER = os.environ.get("ORACLE_USER")
-PASSWORD = os.environ.get("ORACLE_PASSWORD")
-
-DEFAULT_ROW_LIMIT = 100
+from jdbc_oracle_mcp.config import (
+    JDBC_JAR,
+    JDBC_URL,
+    USER,
+    PASSWORD,
+    DEFAULT_ROW_LIMIT,
+    mcp_mode,
+    validate_config,
+    register_write_tool,
+)
 
 # Настройка логирования запросов
 logging.basicConfig(
@@ -234,6 +234,7 @@ def execute_query(query: str, row_limit: Optional[int] = None) -> str:
 # ==================== ЗАПУСК ====================
 
 def main():
+    validate_config()
     mcp.run(transport="stdio")
 
 
