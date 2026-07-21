@@ -28,6 +28,7 @@ from jdbc_oracle_mcp.schema_pool import (
 )
 from jdbc_oracle_mcp import dml  # noqa: F401 — регистрация DML-инструментов
 from jdbc_oracle_mcp import plsql  # noqa: F401 — регистрация PL/SQL инструментов
+from jdbc_oracle_mcp import transaction  # noqa: F401 — регистрация транзакционных инструментов
 
 # Настройка логирования запросов
 logging.basicConfig(

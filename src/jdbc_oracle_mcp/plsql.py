@@ -1,7 +1,6 @@
 """
 PL/SQL инструменты для Oracle: пакеты, процедуры, функции.
 """
-import re
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -16,22 +15,17 @@ from jdbc_oracle_mcp.config import (
     register_write_tool,
 )
 from jdbc_oracle_mcp.schema_pool import validate_write_schema
+from jdbc_oracle_mcp.security import (
+    validate_identifier,
+    audit_action,
+    query_timeout,
+    dry_run_result,
+)
 
 logger = logging.getLogger(__name__)
 
-_IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_$#]{0,29}$")
-
 
 # ==================== ВСПОМОГАТЕЛЬНЫЕ ====================
-
-def _validate_identifier(name: str, label: str = "Имя") -> None:
-    """Проверяет, что имя соответствует правилам Oracle."""
-    if not _IDENTIFIER_RE.match(name):
-        raise ValueError(
-            f"Недопустимый идентификатор '{name}'. "
-            f"{label} должен содержать 1-30 символов, начинаться с буквы."
-        )
-
 
 def _get_plsql_connection(autocommit: bool = True):
     """Создает JDBC-соединение для PL/SQL операций."""
@@ -81,7 +75,7 @@ def get_packages(schema: Optional[str] = None) -> str:
         curs = conn.cursor()
 
         if schema:
-            _validate_identifier(schema, "Схема")
+            validate_identifier(schema, "Схема")
             curs.execute("""
                 SELECT OWNER, OBJECT_NAME, STATUS
                 FROM ALL_OBJECTS
@@ -129,8 +123,8 @@ def get_package_info(schema: str, package: str) -> str:
         schema: Имя схемы
         package: Имя пакета
     """
-    _validate_identifier(schema, "Схема")
-    _validate_identifier(package, "Пакет")
+    validate_identifier(schema, "Схема")
+    validate_identifier(package, "Пакет")
 
     conn = _get_plsql_connection()
     try:
@@ -169,7 +163,6 @@ def get_package_info(schema: str, package: str) -> str:
                     "type": "FUNCTION" if arg_name is None and in_out is None else "PROCEDURE",
                     "params": []
                 }
-            # arg_name=None + in_out=None = возвращаемое значение функции
             if arg_name is not None:
                 subs_info[obj_name]["params"].append({
                     "name": arg_name,
@@ -201,7 +194,15 @@ def get_package_info(schema: str, package: str) -> str:
 
 
 @register_write_tool(mcp)
-def execute_package(schema: str, package: str, procedure: str, params: Optional[Dict[str, Any]] = None) -> str:
+@audit_action
+@query_timeout
+def execute_package(
+    schema: str,
+    package: str,
+    procedure: str,
+    params: Optional[Dict[str, Any]] = None,
+    dry_run: bool = False,
+) -> str:
     """
     Выполняет процедуру PL/SQL пакета.
 
@@ -213,10 +214,11 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
         package: Имя пакета
         procedure: Имя процедуры
         params: Словарь IN-параметров. Пример: {"P_ID": 1, "P_NAME": "Test"}
+        dry_run: Если True — показывает SQL без выполнения
     """
-    _validate_identifier(schema, "Схема")
-    _validate_identifier(package, "Пакет")
-    _validate_identifier(procedure, "Процедура")
+    validate_identifier(schema, "Схема")
+    validate_identifier(package, "Пакет")
+    validate_identifier(procedure, "Процедура")
     validate_write_schema(schema)
 
     sch = schema.upper()
@@ -227,6 +229,9 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
     try:
         curs = conn.cursor()
         curs.execute("BEGIN DBMS_OUTPUT.ENABLE(1000000); END;")
+
+        plsql = None
+        bind_values = []
 
         if params:
             # Получаем сигнатуру процедуры
@@ -242,15 +247,10 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
             sig_args = curs.fetchall()
 
             if not sig_args:
-                # Процедура без параметров или сигнатура недоступна
-                curs.execute(f"BEGIN {sch}.{pkg}.{proc}(); END;")
+                plsql = f"BEGIN {sch}.{pkg}.{proc}(); END;"
             else:
-                # Строим PL/SQL блок
-                # IN параметры биндим через ?
-                # OUT параметры объявляем как переменные + выводим через DBMS_OUTPUT
                 decl_lines = []
                 call_args = []
-                bind_values = []
                 out_param_names = []
 
                 for arg_name, arg_type, in_out in sig_args:
@@ -261,7 +261,6 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
                         call_args.append(var)
                         out_param_names.append((arg_name, var))
                     else:
-                        # IN или INOUT
                         val = params.get(arg_name)
                         if val is None:
                             raise ValueError(f"Отсутствует значение для параметра '{arg_name}'.")
@@ -270,7 +269,6 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
 
                 call = ", ".join(call_args)
 
-                # Вывод OUT параметров через DBMS_OUTPUT
                 out_lines_plsql = []
                 for arg_name, var in out_param_names:
                     out_lines_plsql.append(
@@ -281,22 +279,26 @@ def execute_package(schema: str, package: str, procedure: str, params: Optional[
 
                 out_block = "\n".join(out_lines_plsql)
 
-                plsql = f"BEGIN\n"
+                plsql = "BEGIN\n"
                 if decl_lines:
                     plsql += "\n".join(decl_lines) + "\n"
                 plsql += f"  {sch}.{pkg}.{proc}({call});\n"
                 if out_block:
                     plsql += out_block + "\n"
                 plsql += "END;"
-
-                curs.execute(plsql, bind_values)
-
         else:
-            curs.execute(f"BEGIN {sch}.{pkg}.{proc}(); END;")
+            plsql = f"BEGIN {sch}.{pkg}.{proc}(); END;"
+
+        if dry_run:
+            return dry_run_result("EXECUTE_PACKAGE", plsql, bind_values if bind_values else "нет")
+
+        if bind_values:
+            curs.execute(plsql, bind_values)
+        else:
+            curs.execute(plsql)
 
         conn.commit()
 
-        # Читаем DBMS_OUTPUT через временную таблицу
         out_results = _fetch_dbms_output(curs)
         curs.close()
 
@@ -377,16 +379,15 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
         function: Имя функции
         params: Словарь IN-параметров. Пример: {"P_ID": 1}
     """
-    _validate_identifier(schema, "Схема")
-    _validate_identifier(package, "Пакет")
-    _validate_identifier(function, "Функция")
+    validate_identifier(schema, "Схема")
+    validate_identifier(package, "Пакет")
+    validate_identifier(function, "Функция")
 
     conn = _get_plsql_connection()
     try:
         curs = conn.cursor()
 
         if params:
-            # Получаем сигнатуру функции
             curs.execute("""
                 SELECT ARGUMENT_NAME, DATA_TYPE
                 FROM ALL_ARGUMENTS
@@ -440,7 +441,12 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
 
 
 @register_write_tool(mcp)
-def execute_sql_script(sql: str) -> str:
+@audit_action
+@query_timeout
+def execute_sql_script(
+    sql: str,
+    dry_run: bool = False,
+) -> str:
     """
     Выполняет многострочный PL/SQL блок.
 
@@ -449,11 +455,15 @@ def execute_sql_script(sql: str) -> str:
 
     Args:
         sql: PL/SQL код. Пример: "BEGIN MY_PKG.MY_PROC(1); END;"
+        dry_run: Если True — показывает SQL без выполнения
     """
     sql = sql.strip().rstrip(";")
 
     if not sql:
         return "SQL-скрипт пуст."
+
+    if dry_run:
+        return dry_run_result("EXECUTE_SQL_SCRIPT", sql, "нет")
 
     conn = _get_plsql_connection(autocommit=False)
     try:
@@ -465,7 +475,6 @@ def execute_sql_script(sql: str) -> str:
 
         rowcount = curs.rowcount if hasattr(curs, 'rowcount') else -1
 
-        # Читаем DBMS_OUTPUT
         out_lines = _fetch_dbms_output(curs)
         curs.close()
 
