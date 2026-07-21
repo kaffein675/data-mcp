@@ -27,6 +27,7 @@ from jdbc_oracle_mcp.schema_pool import (
     validate_write_schema,
 )
 from jdbc_oracle_mcp import dml  # noqa: F401 — регистрация DML-инструментов
+from jdbc_oracle_mcp import plsql  # noqa: F401 — регистрация PL/SQL инструментов
 
 # Настройка логирования запросов
 logging.basicConfig(

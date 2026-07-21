@@ -42,6 +42,7 @@ PASSWORD = os.environ.get("ORACLE_PASSWORD")
 DEFAULT_ROW_LIMIT = int(os.environ.get("DEFAULT_ROW_LIMIT", "100"))
 INSERT_BATCH_SIZE = int(os.environ.get("INSERT_BATCH_SIZE", "1000"))
 MAX_WRITE_ROWS = int(os.environ.get("MAX_WRITE_ROWS", "10000"))
+PLSQL_MAX_OUT_ROWS = int(os.environ.get("PLSQL_MAX_OUT_ROWS", "100"))
 
 # ==================== Режим ====================
 
