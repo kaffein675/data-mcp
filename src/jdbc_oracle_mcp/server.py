@@ -19,6 +19,11 @@ from jdbc_oracle_mcp.config import (
     mcp_mode,
     validate_config,
     register_write_tool,
+    is_schema_writable,
+)
+from jdbc_oracle_mcp.schema_pool import (
+    format_write_schemas,
+    validate_write_schema,
 )
 
 # Настройка логирования запросов
@@ -229,6 +234,16 @@ def execute_query(query: str, row_limit: Optional[int] = None) -> str:
         )
     finally:
         conn.close()
+
+
+@mcp.tool()
+def get_write_schemas() -> str:
+    """
+    Возвращает список схем, доступных для записи.
+    Доступен в обоих режимах (readonly/readwrite).
+    В readonly-режиме возвращает информацию о том, что запись отключена.
+    """
+    return format_write_schemas()
 
 
 # ==================== ЗАПУСК ====================

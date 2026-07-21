@@ -45,6 +45,20 @@ DEFAULT_ROW_LIMIT = int(os.environ.get("DEFAULT_ROW_LIMIT", "100"))
 
 mcp_mode = _parse_mode()
 
+# ==================== Пул схем для записи ====================
+
+_raw_schemas = os.environ.get("WRITE_SCHEMAS", "").strip()
+WRITE_SCHEMAS: frozenset = frozenset(
+    s.upper() for s in _raw_schemas.split(",") if s.upper()
+)
+
+
+def is_schema_writable(schema: str) -> bool:
+    """Проверяет, разрешена ли запись в схему."""
+    if not mcp_mode.can_write:
+        return False
+    return schema.upper() in WRITE_SCHEMAS
+
 
 def validate_config():
     """Проверяет обязательные переменные окружения."""
@@ -65,10 +79,19 @@ def validate_config():
         )
         sys.exit(1)
 
+    if mcp_mode.can_write and not WRITE_SCHEMAS:
+        print(
+            "Ошибка: режим readwrite требует WRITE_SCHEMAS "
+            "(например: SCHEMA1,SCHEMA2)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     logger = logging.getLogger("jdbc_oracle_mcp")
     logger.info(
-        "Config loaded | mode=%s | user=%s | url=%s | jar=%s",
+        "Config loaded | mode=%s | write_schemas=%s | user=%s | url=%s | jar=%s",
         mcp_mode,
+        WRITE_SCHEMAS or "(readonly)",
         USER,
         JDBC_URL,
         JDBC_JAR,
