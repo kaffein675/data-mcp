@@ -1,0 +1,126 @@
+import importlib
+import sys
+from unittest.mock import patch, MagicMock
+import pytest
+
+
+def _reload_for_plsql():
+    """Перезагружает все зависимости PL/SQL."""
+    mods = [
+        "jdbc_oracle_mcp.config",
+        "jdbc_oracle_mcp.schema_pool",
+        "jdbc_oracle_mcp.connection",
+        "jdbc_oracle_mcp.security",
+        "jdbc_oracle_mcp.utils",
+        "jdbc_oracle_mcp.app",
+        "jdbc_oracle_mcp.plsql",
+    ]
+    for m in mods:
+        if m in sys.modules:
+            importlib.reload(sys.modules[m])
+
+
+class TestGetPackages:
+    def test_returns_packages(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import get_packages
+
+        mock_conn = MagicMock()
+        mock_curs = MagicMock()
+        mock_curs.fetchall.return_value = [
+            ("SCHEMA1", "PKG_A", "VALID"),
+            ("SCHEMA1", "PKG_B", "VALID"),
+        ]
+        mock_conn.cursor.return_value = mock_curs
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection", return_value=mock_conn):
+            result = get_packages("SCHEMA1")
+            assert "PKG_A" in result
+            assert "PKG_B" in result
+
+
+class TestGetPackageInfo:
+    def test_returns_info(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import get_package_info
+
+        mock_conn = MagicMock()
+        mock_curs = MagicMock()
+        mock_curs.fetchone.return_value = (1,)
+        mock_curs.fetchall.return_value = [
+            ("PROC_A", "P_ID", "NUMBER", "IN", 10),
+        ]
+        mock_conn.cursor.return_value = mock_curs
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection", return_value=mock_conn):
+            result = get_package_info("SCHEMA1", "PKG_A")
+            assert "PROC_A" in result
+
+
+class TestExecutePackage:
+    def test_execute_basic(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_package
+
+        mock_conn = MagicMock()
+        mock_curs = MagicMock()
+        mock_curs.fetchall.return_value = []
+        mock_conn.cursor.return_value = mock_curs
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection", return_value=mock_conn):
+            result = execute_package("TESTSCHEMA", "PKG", "PROC")
+            assert "выполнена" in result.lower() or "Выполнена" in result
+
+    def test_execute_dry_run(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_package
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection"):
+            result = execute_package(
+                "TESTSCHEMA", "PKG", "PROC",
+                dry_run=True,
+            )
+            assert "DRY RUN" in result
+
+
+class TestExecuteFunction:
+    def test_execute_basic(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_function
+
+        mock_conn = MagicMock()
+        mock_curs = MagicMock()
+        mock_curs.fetchone.return_value = ("result_value",)
+        mock_conn.cursor.return_value = mock_curs
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection", return_value=mock_conn):
+            result = execute_function("SCHEMA1", "PKG", "FN")
+            assert "result_value" in result
+
+
+class TestExecuteSqlScript:
+    def test_execute_basic(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_sql_script
+
+        mock_conn = MagicMock()
+        mock_curs = MagicMock()
+        mock_curs.fetchall.return_value = []
+        mock_curs.rowcount = 1
+        mock_conn.cursor.return_value = mock_curs
+
+        with patch("jdbc_oracle_mcp.plsql.get_connection", return_value=mock_conn):
+            result = execute_sql_script("BEGIN NULL; END;")
+            assert "выполнен" in result.lower() or "Выполн" in result
+
+    def test_execute_dry_run(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_sql_script
+        result = execute_sql_script("BEGIN NULL; END;", dry_run=True)
+        assert "DRY RUN" in result
+
+    def test_empty_script(self, readwrite_env):
+        _reload_for_plsql()
+        from jdbc_oracle_mcp.plsql import execute_sql_script
+        result = execute_sql_script("")
+        assert "пуст" in result.lower()

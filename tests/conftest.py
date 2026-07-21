@@ -1,0 +1,90 @@
+import os
+import sys
+import pytest
+from unittest.mock import MagicMock, patch
+
+
+@pytest.fixture(autouse=True)
+def env_cleanup():
+    """Сбрасывает тестовые env vars до дефолтных значений."""
+    test_keys = [
+        "MCP_MODE", "WRITE_SCHEMAS",
+        "ORACLE_JDBC_JAR", "ORACLE_JDBC_URL",
+        "ORACLE_USER", "ORACLE_PASSWORD",
+        "DEFAULT_ROW_LIMIT", "INSERT_BATCH_SIZE", "MAX_WRITE_ROWS",
+        "PLSQL_MAX_OUT_ROWS", "QUERY_TIMEOUT",
+        "AUDIT_ENABLED", "AUDIT_LOG_PATH", "QUERY_LOG_PATH",
+    ]
+    saved = {k: os.environ.get(k) for k in test_keys if k in os.environ}
+    for k in test_keys:
+        os.environ.pop(k, None)
+    yield
+    for k in test_keys:
+        os.environ.pop(k, None)
+    for k, v in saved.items():
+        os.environ[k] = v
+
+
+@pytest.fixture
+def readonly_env(env_cleanup):
+    """Окружение: readonly режим, JDBC vars заданы."""
+    os.environ["MCP_MODE"] = "readonly"
+    os.environ["ORACLE_JDBC_JAR"] = "/fake/ojdbc.jar"
+    os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@localhost:1521:xe"
+    os.environ["ORACLE_USER"] = "test_user"
+    os.environ["ORACLE_PASSWORD"] = "test_pass"
+
+
+@pytest.fixture
+def readwrite_env(env_cleanup):
+    """Окружение: readwrite режим, WRITE_SCHEMAS заданы."""
+    os.environ["MCP_MODE"] = "readwrite"
+    os.environ["WRITE_SCHEMAS"] = "TESTSCHEMA,OTHERSCHEMA"
+    os.environ["ORACLE_JDBC_JAR"] = "/fake/ojdbc.jar"
+    os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@localhost:1521:xe"
+    os.environ["ORACLE_USER"] = "test_user"
+    os.environ["ORACLE_PASSWORD"] = "test_pass"
+
+
+@pytest.fixture
+def mock_jdbc_conn():
+    """Mock jaydebeapi.Connection."""
+    conn = MagicMock()
+    conn.autocommit = True
+    conn.rowcount = 1
+    return conn
+
+
+@pytest.fixture
+def mock_cursor(mock_jdbc_conn):
+    """Mock cursor, привязанный к mock connection."""
+    curs = MagicMock()
+    curs.description = None
+    curs.rowcount = 1
+    mock_jdbc_conn.cursor.return_value = curs
+    return curs
+
+
+@pytest.fixture(autouse=True)
+def clear_transaction_state():
+    """Сбрасывает состояние транзакции после каждого теста."""
+    yield
+    try:
+        from jdbc_oracle_mcp.transaction import _clear_transaction
+        _clear_transaction()
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def mock_jdbc_connect():
+    """Патчит jaydebeapi.connect, чтобы не подключаться к реальной БД."""
+    mock_conn = MagicMock()
+    mock_conn.autocommit = True
+    mock_curs = MagicMock()
+    mock_curs.description = None
+    mock_curs.rowcount = 1
+    mock_conn.cursor.return_value = mock_curs
+
+    with patch("jaydebeapi.connect", return_value=mock_conn):
+        yield mock_conn
