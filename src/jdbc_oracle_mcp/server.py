@@ -10,6 +10,7 @@ from typing import Optional
 from fastmcp import FastMCP
 import jaydebeapi
 
+from jdbc_oracle_mcp.app import mcp
 from jdbc_oracle_mcp.config import (
     JDBC_JAR,
     JDBC_URL,
@@ -25,6 +26,7 @@ from jdbc_oracle_mcp.schema_pool import (
     format_write_schemas,
     validate_write_schema,
 )
+from jdbc_oracle_mcp import dml  # noqa: F401 — регистрация DML-инструментов
 
 # Настройка логирования запросов
 logging.basicConfig(
@@ -33,8 +35,6 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 logger = logging.getLogger(__name__)
-
-mcp = FastMCP("Oracle 10g MCP")
 
 
 def _get_connection():

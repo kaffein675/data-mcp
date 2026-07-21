@@ -40,6 +40,8 @@ JDBC_URL = os.environ.get("ORACLE_JDBC_URL")
 USER = os.environ.get("ORACLE_USER")
 PASSWORD = os.environ.get("ORACLE_PASSWORD")
 DEFAULT_ROW_LIMIT = int(os.environ.get("DEFAULT_ROW_LIMIT", "100"))
+INSERT_BATCH_SIZE = int(os.environ.get("INSERT_BATCH_SIZE", "1000"))
+MAX_WRITE_ROWS = int(os.environ.get("MAX_WRITE_ROWS", "10000"))
 
 # ==================== Режим ====================
 
@@ -98,8 +100,10 @@ def validate_config():
     )
 
 
-def register_write_tool(mcp, fn):
-    """Регистрирует инструмент только в readwrite режиме."""
-    if mcp_mode.can_write:
-        return mcp.tool()(fn)
-    return fn
+def register_write_tool(mcp):
+    """Декоратор-фабрика: регистрирует инструмент только в readwrite режиме."""
+    def decorator(fn):
+        if mcp_mode.can_write:
+            return mcp.tool()(fn)
+        return fn
+    return decorator
