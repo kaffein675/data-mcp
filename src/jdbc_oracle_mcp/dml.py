@@ -6,19 +6,14 @@ DML-инструменты для Oracle: INSERT, UPDATE, DELETE.
 import logging
 from typing import Any, Dict, List
 
-from fastmcp import FastMCP
-import jaydebeapi
-
 from jdbc_oracle_mcp.app import mcp
 from jdbc_oracle_mcp.config import (
-    JDBC_JAR,
-    JDBC_URL,
-    USER,
-    PASSWORD,
     register_write_tool,
     INSERT_BATCH_SIZE,
     MAX_WRITE_ROWS,
 )
+from jdbc_oracle_mcp.connection import get_connection
+from jdbc_oracle_mcp.utils import table_exists, get_columns
 from jdbc_oracle_mcp.schema_pool import validate_write_schema
 from jdbc_oracle_mcp.security import (
     validate_identifier,
@@ -35,25 +30,6 @@ from jdbc_oracle_mcp.transaction import (
 logger = logging.getLogger(__name__)
 
 
-# ==================== ВСПОМОГАТЕЛЬНЫЕ ====================
-
-def _create_new_connection() -> jaydebeapi.Connection:
-    """Создает новое соединение с autocommit=False."""
-    props = {
-        "user": USER,
-        "password": PASSWORD,
-        "oracle.jdbc.timezoneAsRegion": "false",
-    }
-    conn = jaydebeapi.connect(
-        "oracle.jdbc.OracleDriver",
-        JDBC_URL,
-        props,
-        JDBC_JAR,
-    )
-    conn.autocommit = False
-    return conn
-
-
 def _get_dml_connection():
     """
     Возвращает (connection, in_transaction).
@@ -62,34 +38,7 @@ def _get_dml_connection():
     active = get_active_connection()
     if active is not None:
         return active, True
-    return _create_new_connection(), False
-
-
-def _table_exists(conn, schema: str, table: str) -> bool:
-    """Проверяет существование таблицы."""
-    curs = conn.cursor()
-    curs.execute(
-        "SELECT COUNT(*) FROM ALL_TABLES "
-        "WHERE OWNER = :owner AND TABLE_NAME = :tbl",
-        [schema.upper(), table.upper()],
-    )
-    count = curs.fetchone()[0]
-    curs.close()
-    return count > 0
-
-
-def _get_columns(conn, schema: str, table: str) -> List[str]:
-    """Возвращает список колонок таблицы."""
-    curs = conn.cursor()
-    curs.execute(
-        "SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS "
-        "WHERE OWNER = :owner AND TABLE_NAME = :tbl "
-        "ORDER BY COLUMN_ID",
-        [schema.upper(), table.upper()],
-    )
-    columns = [row[0] for row in curs.fetchall()]
-    curs.close()
-    return columns
+    return get_connection(autocommit=False), False
 
 
 def _finish_operation(conn, in_transaction: bool, success: bool):
@@ -160,10 +109,10 @@ def insert_rows(
     finished = False
 
     try:
-        if not _table_exists(conn, schema, table):
+        if not table_exists(conn, schema, table):
             raise ValueError(f"Таблица {schema.upper()}.{table.upper()} не найдена.")
 
-        table_cols = _get_columns(conn, schema, table)
+        table_cols = get_columns(conn, schema, table)
         table_cols_upper = {c.upper(): c for c in table_cols}
 
         # Нормализация колонок
@@ -275,10 +224,10 @@ def update_rows(
     finished = False
 
     try:
-        if not _table_exists(conn, schema, table):
+        if not table_exists(conn, schema, table):
             raise ValueError(f"Таблица {schema.upper()}.{table.upper()} не найдена.")
 
-        table_cols = _get_columns(conn, schema, table)
+        table_cols = get_columns(conn, schema, table)
         table_cols_upper = {c.upper(): c for c in table_cols}
 
         # SET-пары
@@ -379,10 +328,10 @@ def delete_rows(
     finished = False
 
     try:
-        if not _table_exists(conn, schema, table):
+        if not table_exists(conn, schema, table):
             raise ValueError(f"Таблица {schema.upper()}.{table.upper()} не найдена.")
 
-        table_cols = _get_columns(conn, schema, table)
+        table_cols = get_columns(conn, schema, table)
         table_cols_upper = {c.upper(): c for c in table_cols}
 
         where_parts = []

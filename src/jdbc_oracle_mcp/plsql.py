@@ -4,16 +4,10 @@ PL/SQL инструменты для Oracle: пакеты, процедуры, �
 import logging
 from typing import Any, Dict, List, Optional
 
-import jaydebeapi
-
 from jdbc_oracle_mcp.app import mcp
-from jdbc_oracle_mcp.config import (
-    JDBC_JAR,
-    JDBC_URL,
-    USER,
-    PASSWORD,
-    register_write_tool,
-)
+from jdbc_oracle_mcp.config import register_write_tool
+from jdbc_oracle_mcp.connection import get_connection
+from jdbc_oracle_mcp.utils import format_table
 from jdbc_oracle_mcp.schema_pool import validate_write_schema
 from jdbc_oracle_mcp.security import (
     validate_identifier,
@@ -23,41 +17,6 @@ from jdbc_oracle_mcp.security import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-# ==================== ВСПОМОГАТЕЛЬНЫЕ ====================
-
-def _get_plsql_connection(autocommit: bool = True):
-    """Создает JDBC-соединение для PL/SQL операций."""
-    props = {
-        "user": USER,
-        "password": PASSWORD,
-        "oracle.jdbc.timezoneAsRegion": "false",
-    }
-    conn = jaydebeapi.connect(
-        "oracle.jdbc.OracleDriver",
-        JDBC_URL,
-        props,
-        JDBC_JAR,
-    )
-    conn.autocommit = autocommit
-    return conn
-
-
-def _format_table(columns: list, rows: list) -> str:
-    """Форматирует результат в Markdown-таблицу."""
-    if not rows:
-        return "*Результат пуст*"
-
-    header = "| " + " | ".join(str(c) for c in columns) + " |"
-    separator = "| " + " | ".join("---" for _ in columns) + " |"
-    data_rows = [
-        "| " + " | ".join(
-            str(cell) if cell is not None else "NULL" for cell in row
-        ) + " |"
-        for row in rows
-    ]
-    return "\n".join([header, separator] + data_rows)
 
 
 # ==================== ИНСТРУМЕНТЫ ====================
@@ -70,7 +29,7 @@ def get_packages(schema: Optional[str] = None) -> str:
     Args:
         schema: Имя схемы. Если не указано — ищет во всех доступных схемах.
     """
-    conn = _get_plsql_connection()
+    conn = get_connection()
     try:
         curs = conn.cursor()
 
@@ -104,7 +63,7 @@ def get_packages(schema: Optional[str] = None) -> str:
             return f"PL/SQL пакеты не найдены {scope}."
 
         result = f"# PL/SQL пакеты ({len(packages)} найдено)\n\n"
-        result += _format_table(["Схема", "Пакет", "Статус"], packages)
+        result +=     format_table(["Схема", "Пакет", "Статус"], packages)
 
         return result
     except Exception as e:
@@ -126,7 +85,7 @@ def get_package_info(schema: str, package: str) -> str:
     validate_identifier(schema, "Схема")
     validate_identifier(package, "Пакет")
 
-    conn = _get_plsql_connection()
+    conn = get_connection()
     try:
         curs = conn.cursor()
 
@@ -225,7 +184,7 @@ def execute_package(
     pkg = package.upper()
     proc = procedure.upper()
 
-    conn = _get_plsql_connection(autocommit=False)
+    conn = get_connection(autocommit=False)
     try:
         curs = conn.cursor()
         curs.execute("BEGIN DBMS_OUTPUT.ENABLE(1000000); END;")
@@ -383,7 +342,7 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
     validate_identifier(package, "Пакет")
     validate_identifier(function, "Функция")
 
-    conn = _get_plsql_connection()
+    conn = get_connection()
     try:
         curs = conn.cursor()
 
@@ -465,7 +424,7 @@ def execute_sql_script(
     if dry_run:
         return dry_run_result("EXECUTE_SQL_SCRIPT", sql, "нет")
 
-    conn = _get_plsql_connection(autocommit=False)
+    conn = get_connection(autocommit=False)
     try:
         curs = conn.cursor()
         curs.execute("BEGIN DBMS_OUTPUT.ENABLE(1000000); END;")

@@ -8,13 +8,8 @@ from typing import Optional
 import jaydebeapi
 
 from jdbc_oracle_mcp.app import mcp
-from jdbc_oracle_mcp.config import (
-    JDBC_JAR,
-    JDBC_URL,
-    USER,
-    PASSWORD,
-    register_write_tool,
-)
+from jdbc_oracle_mcp.config import register_write_tool
+from jdbc_oracle_mcp.connection import get_connection
 from jdbc_oracle_mcp.schema_pool import validate_write_schema
 from jdbc_oracle_mcp.security import validate_identifier
 
@@ -42,23 +37,6 @@ def _clear_transaction():
     _active_txn_schema = None
 
 
-def _create_connection() -> jaydebeapi.Connection:
-    """Создает новое соединение с autocommit=False."""
-    props = {
-        "user": USER,
-        "password": PASSWORD,
-        "oracle.jdbc.timezoneAsRegion": "false",
-    }
-    conn = jaydebeapi.connect(
-        "oracle.jdbc.OracleDriver",
-        JDBC_URL,
-        props,
-        JDBC_JAR,
-    )
-    conn.autocommit = False
-    return conn
-
-
 @register_write_tool(mcp)
 def begin_transaction(schema: str) -> str:
     """
@@ -82,7 +60,7 @@ def begin_transaction(schema: str) -> str:
     validate_identifier(schema, "Схема")
     validate_write_schema(schema)
 
-    _active_txn = _create_connection()
+    _active_txn = get_connection(autocommit=False)
     _active_txn_schema = schema.upper()
 
     logger.info(f"begin_transaction: schema={schema}")
