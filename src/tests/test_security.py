@@ -141,6 +141,24 @@ class TestQueryTimeout:
         with pytest.raises(QueryTimeoutError):
             slow()
 
+    def test_timeout_worker_join_called(self, readwrite_env):
+        os.environ["QUERY_TIMEOUT"] = "1"
+        _reload_security()
+        from jdbc_oracle_mcp.core.security import query_timeout, QueryTimeoutError
+
+        @query_timeout
+        def slow():
+            time.sleep(3)
+            return 42
+
+        with pytest.raises(QueryTimeoutError):
+            slow()
+
+        import threading
+        live = threading.enumerate()
+        names = [t.name for t in live if not t.daemon and t is not threading.current_thread()]
+        assert not any("Thread" in n for n in names), f"Зомби-потоки: {names}"
+
 
 class TestDryRunResult:
     def setup_method(self):

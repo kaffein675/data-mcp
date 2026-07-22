@@ -25,6 +25,7 @@ from jdbc_oracle_mcp.db.transaction import (
     get_active_connection,
     get_active_schema,
     _clear_transaction,
+    _check_txn_idle_timeout,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ def _get_dml_connection():
     Возвращает (connection, in_transaction).
     Если есть активная транзакция — возвращает её соединение.
     """
+    _check_txn_idle_timeout()
     active = get_active_connection()
     if active is not None:
         return active, True

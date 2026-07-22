@@ -11,6 +11,8 @@ from typing import Any, Callable, Dict, Optional
 
 from jdbc_oracle_mcp.core.config import QUERY_TIMEOUT, AUDIT_ENABLED, AUDIT_LOG_PATH
 
+logger = logging.getLogger(__name__)
+
 # ==================== ВАЛИДАЦИЯ ИДЕНТИФИКАТОРОВ ====================
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_$#]{0,29}$")
@@ -113,8 +115,14 @@ def query_timeout(func: Callable) -> Callable:
 
         if not done.wait(timeout=QUERY_TIMEOUT):
             _audit_logger.info(
-                f"[TIMEOUT] {func.__name__} exceeded {QUERY_TIMEOUT}s"
+                f"[TIMEOUT] {func.__name__} exceeded {QUERY_TIMEOUT}s | params={_sanitize_params(kwargs)}"
             )
+            worker.join(timeout=10)
+            if worker.is_alive():
+                logger.warning(
+                    f"Worker thread for {func.__name__} did not terminate within 10s "
+                    f"after timeout — connection may leak until JVM GC"
+                )
             raise QueryTimeoutError(
                 f"Запрос превысил лимит времени ({QUERY_TIMEOUT} сек). "
                 f"Увеличьте QUERY_TIMEOUT или оптимизируйте запрос."

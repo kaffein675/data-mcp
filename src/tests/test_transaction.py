@@ -1,7 +1,9 @@
 import importlib
+import os
 import sys
 from unittest.mock import patch, MagicMock
 import pytest
+import time
 
 
 def _reload_for_txn():
@@ -36,13 +38,18 @@ class TestBeginTransaction:
         _reload_for_txn()
         from jdbc_oracle_mcp.db.transaction import (
             begin_transaction,
+            get_active_connection,
             _clear_transaction,
         )
         with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
-            mock_get_conn.return_value = MagicMock()
+            mock_conn1 = MagicMock()
+            mock_conn2 = MagicMock()
+            mock_get_conn.side_effect = [mock_conn1, mock_conn2]
             begin_transaction("TESTSCHEMA")
-            with pytest.raises(ValueError):
-                begin_transaction("TESTSCHEMA")
+            begin_transaction("TESTSCHEMA")
+            assert get_active_connection() == mock_conn2
+            mock_conn1.rollback.assert_called_once()
+            mock_conn1.close.assert_called_once()
             _clear_transaction()
 
     def test_begin_invalid_schema(self, readwrite_env):
@@ -100,3 +107,64 @@ class TestRollbackTransaction:
         from jdbc_oracle_mcp.db.transaction import rollback_transaction
         with pytest.raises(ValueError):
             rollback_transaction()
+
+
+class TestBeginAutoRollback:
+    def test_begin_double_auto_rollback(self, readwrite_env):
+        _reload_for_txn()
+        from jdbc_oracle_mcp.db.transaction import (
+            begin_transaction,
+            get_active_connection,
+            get_active_schema,
+            _clear_transaction,
+        )
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
+            mock_conn1 = MagicMock()
+            mock_conn2 = MagicMock()
+            mock_get_conn.side_effect = [mock_conn1, mock_conn2]
+            begin_transaction("TESTSCHEMA")
+            begin_transaction("OTHERSCHEMA")
+            assert get_active_connection() == mock_conn2
+            assert get_active_schema() == "OTHERSCHEMA"
+            mock_conn1.rollback.assert_called_once()
+            mock_conn1.close.assert_called_once()
+            _clear_transaction()
+
+
+class TestIdleTimeout:
+    def test_idle_timeout_auto_rollback(self, readwrite_env):
+        os.environ["TRANSACTION_IDLE_TIMEOUT"] = "1"
+        _reload_for_txn()
+        from jdbc_oracle_mcp.db.transaction import (
+            begin_transaction,
+            _check_txn_idle_timeout,
+            get_active_connection,
+            _clear_transaction,
+        )
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
+            mock_conn = MagicMock()
+            mock_get_conn.return_value = mock_conn
+            begin_transaction("TESTSCHEMA")
+            with patch("jdbc_oracle_mcp.db.transaction._txn_started_at", time.monotonic() - 10):
+                with pytest.raises(RuntimeError, match="таймаут"):
+                    _check_txn_idle_timeout()
+            assert get_active_connection() is None
+            mock_conn.rollback.assert_called_once()
+            mock_conn.close.assert_called_once()
+        _clear_transaction()
+
+    def test_idle_timeout_raises_runtime_error(self, readwrite_env):
+        os.environ["TRANSACTION_IDLE_TIMEOUT"] = "1"
+        _reload_for_txn()
+        from jdbc_oracle_mcp.db.transaction import (
+            begin_transaction,
+            _check_txn_idle_timeout,
+            _clear_transaction,
+        )
+        with patch("jdbc_oracle_mcp.db.transaction.get_connection") as mock_get_conn:
+            mock_get_conn.return_value = MagicMock()
+            begin_transaction("TESTSCHEMA")
+            with patch("jdbc_oracle_mcp.db.transaction._txn_started_at", time.monotonic() - 10):
+                with pytest.raises(RuntimeError, match="таймаут"):
+                    _check_txn_idle_timeout()
+        _clear_transaction()
