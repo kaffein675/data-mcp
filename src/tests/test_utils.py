@@ -39,6 +39,16 @@ class TestApplyRowLimit:
         result = apply_row_limit("select * from t where rownum <= 5", 10)
         assert result == "select * from t where rownum <= 5"
 
+    def test_rownum_in_comment_skips(self):
+        from jdbc_oracle_mcp.core.utils import apply_row_limit
+        result = apply_row_limit("SELECT * FROM T -- используем ROWNUM", 10)
+        assert result == "SELECT * FROM T -- используем ROWNUM"
+
+    def test_rownum_in_string_skips(self):
+        from jdbc_oracle_mcp.core.utils import apply_row_limit
+        result = apply_row_limit("SELECT 'ROWNUM' FROM DUAL", 10)
+        assert result == "SELECT 'ROWNUM' FROM DUAL"
+
 
 class TestTableExists:
     @patch("jdbc_oracle_mcp.db.connection.jaydebeapi")

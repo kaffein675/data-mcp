@@ -45,6 +45,7 @@ MAX_WRITE_ROWS = int(os.environ.get("MAX_WRITE_ROWS", "10000"))
 PLSQL_MAX_OUT_ROWS = int(os.environ.get("PLSQL_MAX_OUT_ROWS", "100"))
 QUERY_TIMEOUT = int(os.environ.get("QUERY_TIMEOUT", "30"))
 AUDIT_ENABLED = os.environ.get("AUDIT_ENABLED", "true").lower() in ("true", "1", "yes")
+ALLOW_UNRESTRICTED_SQL = os.environ.get("ALLOW_UNRESTRICTED_SQL", "false").lower() in ("true", "1", "yes")
 AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "mcp_audit.log")
 QUERY_LOG_PATH = os.environ.get("QUERY_LOG_PATH", "mcp_queries.log")
 

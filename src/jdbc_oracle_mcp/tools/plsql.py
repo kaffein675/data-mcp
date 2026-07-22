@@ -404,16 +404,20 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
 @query_timeout
 def execute_sql_script(
     sql: str,
+    schema: Optional[str] = None,
     dry_run: bool = False,
 ) -> str:
     """
     Выполняет многострочный PL/SQL блок.
 
     ВАЖНО: Только в readwrite режиме.
+    Требует указания schema (схема должна быть в WRITE_SCHEMAS),
+    либо ALLOW_UNRESTRICTED_SQL=true.
     Поддерживает BEGIN...END; блоки, DML-операции, DBMS_OUTPUT.
 
     Args:
         sql: PL/SQL код. Пример: "BEGIN MY_PKG.MY_PROC(1); END;"
+        schema: Разрешённая схема для записи. Обязателен, если ALLOW_UNRESTRICTED_SQL=false.
         dry_run: Если True — показывает SQL без выполнения
     """
     sql = sql.strip().rstrip(";")
@@ -423,6 +427,16 @@ def execute_sql_script(
 
     if dry_run:
         return dry_run_result("EXECUTE_SQL_SCRIPT", sql, "нет")
+
+    if schema:
+        validate_write_schema(schema)
+    else:
+        from jdbc_oracle_mcp.core.config import ALLOW_UNRESTRICTED_SQL
+        if not ALLOW_UNRESTRICTED_SQL:
+            raise ValueError(
+                "Параметр schema обязателен для execute_sql_script. "
+                "Установите ALLOW_UNRESTRICTED_SQL=true для обхода."
+            )
 
     conn = get_connection(autocommit=False)
     try:

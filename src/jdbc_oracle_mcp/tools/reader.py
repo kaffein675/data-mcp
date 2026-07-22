@@ -2,6 +2,7 @@
 Read-only инструменты: схема, описание таблиц, выполнение запросов.
 """
 import logging
+import re
 from typing import Optional
 
 from jdbc_oracle_mcp.core.app import mcp
@@ -11,6 +12,12 @@ from jdbc_oracle_mcp.core.utils import format_table, apply_row_limit
 from jdbc_oracle_mcp.db.schema_pool import format_write_schemas
 
 logger = logging.getLogger(__name__)
+
+_DANGEROUS_RE = re.compile(
+    r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|'
+    r'MERGE|REVOKE|RENAME)\b|EXECUTE\s+IMMEDIATE',
+    re.IGNORECASE,
+)
 
 
 @mcp.tool()
@@ -118,11 +125,12 @@ def execute_query(query: str, row_limit: Optional[int] = None) -> str:
     if not query.upper().startswith("SELECT"):
         return "Разрешены только SELECT-запросы."
 
-    dangerous = [
-        "INSERT", "UPDATE", "DELETE", "DROP", "ALTER",
-        "TRUNCATE", "CREATE", "GRANT", "MERGE", "REVOKE"
-    ]
-    if any(kw in query.upper() for kw in dangerous):
+    # Это защита от AI-агента, не от злоумышленника.
+    # Доступ БД ограничен правами ORACLE_USER.
+    if ";" in query:
+        return "Множественные операторы (;) запрещены."
+    
+    if _DANGEROUS_RE.search(query):
         return "Запрос содержит запрещённые операции."
 
     limit = row_limit or DEFAULT_ROW_LIMIT

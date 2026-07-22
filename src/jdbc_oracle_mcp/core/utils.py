@@ -1,6 +1,8 @@
 """
 Утилиты: форматирование, лимиты, метаданные таблиц.
 """
+import re
+
 from jdbc_oracle_mcp.core.config import DEFAULT_ROW_LIMIT
 
 
@@ -26,7 +28,7 @@ def apply_row_limit(query: str, limit: int) -> str:
     Пропускает wrapping, если ROWNUM уже присутствует.
     """
     q_upper = query.upper().strip()
-    if "ROWNUM" in q_upper:
+    if re.search(r'\bROWNUM\b', q_upper):
         return query
     return f"SELECT * FROM ({query}) WHERE ROWNUM <= {limit}"
 
