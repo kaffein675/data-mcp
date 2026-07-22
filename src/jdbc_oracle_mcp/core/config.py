@@ -62,13 +62,6 @@ WRITE_SCHEMAS: frozenset = frozenset(
 )
 
 
-def is_schema_writable(schema: str) -> bool:
-    """Проверяет, разрешена ли запись в схему."""
-    if not mcp_mode.can_write:
-        return False
-    return schema.upper() in WRITE_SCHEMAS
-
-
 def validate_config():
     """Проверяет обязательные переменные окружения."""
     missing = []
@@ -109,11 +102,14 @@ def validate_config():
 
 def setup_logging():
     """Настраивает файловое логирование запросов."""
-    logging.basicConfig(
-        filename=QUERY_LOG_PATH,
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(message)s",
-    )
+    logger = logging.getLogger("jdbc_oracle_mcp")
+    logger.setLevel(logging.INFO)
+    handler = logging.FileHandler(QUERY_LOG_PATH, encoding="utf-8")
+    handler.setFormatter(logging.Formatter(
+        "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+    ))
+    logger.addHandler(handler)
+    logger.propagate = False
 
 
 def register_write_tool(mcp):

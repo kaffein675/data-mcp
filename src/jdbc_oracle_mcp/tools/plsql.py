@@ -128,8 +128,6 @@ def get_package_info(schema: str, package: str) -> str:
                     "type": f"{arg_type}({arg_len})" if arg_len and arg_type and "CHAR" in arg_type.upper() else (arg_type or "UNKNOWN"),
                     "direction": in_out or "IN"
                 })
-                if in_out is None and arg_name is None:
-                    subs_info[obj_name]["type"] = "FUNCTION"
 
         result = f"# Пакет {schema.upper()}.{package.upper()}\n\n"
         result += f"## Подпрограммы ({len(subs_info)})\n\n"
@@ -282,6 +280,42 @@ def execute_package(
         conn.close()
 
 
+def _ensure_spool_table(conn) -> None:
+    """
+    Гарантирует существование GTT для DBMS_OUTPUT.
+    Вызывается один раз при старте сервера.
+    """
+    curs = conn.cursor()
+    try:
+        curs.execute("""
+            SELECT COUNT(*) FROM ALL_TABLES
+            WHERE TABLE_NAME = 'MCP_DBMS_SPOOL'
+        """)
+        if curs.fetchone()[0] == 0:
+            curs.execute("""
+                CREATE GLOBAL TEMPORARY TABLE mcp_dbms_spool (
+                    line_num NUMBER,
+                    line_text VARCHAR2(4000)
+                ) ON COMMIT DELETE ROWS
+            """)
+            logger.info("MCP_DBMS_SPOOL GTT created")
+    except Exception as e:
+        logger.warning(f"_ensure_spool_table error: {e}")
+    finally:
+        curs.close()
+        conn.close()
+
+
+def _init_db_objects():
+    """Инициализирует БД-объекты при старте сервера."""
+    try:
+        conn = get_connection()
+        _ensure_spool_table(conn)
+        logger.info("DB objects initialized")
+    except Exception as e:
+        logger.warning(f"DB init failed (will retry on first use): {e}")
+
+
 def _fetch_dbms_output(curs) -> List[str]:
     """
     Считывает DBMS_OUTPUT через временную таблицу.
@@ -289,32 +323,22 @@ def _fetch_dbms_output(curs) -> List[str]:
     """
     lines = []
     try:
-        try:
-            curs.execute("""
-                CREATE GLOBAL TEMPORARY TABLE mcp_dbms_spool (
-                    line_num NUMBER,
-                    line_text VARCHAR2(4000)
-                ) ON COMMIT DELETE ROWS
-            """)
-        except Exception:
-            pass
-
         curs.execute("DELETE FROM mcp_dbms_spool")
 
         curs.execute("""
             BEGIN
-                FOR i IN 1..100 LOOP
-                    DECLARE
-                        l_line VARCHAR2(4000);
-                        l_status INTEGER;
-                    BEGIN
+                DECLARE
+                    l_line VARCHAR2(4000);
+                    l_status INTEGER;
+                BEGIN
+                    FOR i IN 1..100 LOOP
                         DBMS_OUTPUT.GET_LINE(l_line, l_status);
                         IF l_status != 0 THEN
                             EXIT;
                         END IF;
                         INSERT INTO mcp_dbms_spool VALUES (i, l_line);
-                    END;
-                END LOOP;
+                    END LOOP;
+                END;
             END;
         """)
 

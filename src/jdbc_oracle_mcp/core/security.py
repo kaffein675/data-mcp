@@ -33,15 +33,21 @@ _audit_logger = logging.getLogger("mcp_audit")
 _audit_logger.setLevel(logging.INFO)
 _audit_logger.propagate = False
 
-_audit_handler = logging.FileHandler(AUDIT_LOG_PATH, encoding="utf-8")
-_audit_handler.setFormatter(
-    logging.Formatter("%(asctime)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-)
-_audit_logger.addHandler(_audit_handler)
+if not _audit_logger.handlers:
+    _audit_handler = logging.FileHandler(AUDIT_LOG_PATH, encoding="utf-8")
+    _audit_handler.setFormatter(
+        logging.Formatter("%(asctime)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    )
+    _audit_logger.addHandler(_audit_handler)
 
 
 def _sanitize_params(params: Any) -> str:
-    """Убирает подозрительные ключи из параметров для логирования."""
+    """
+    Санитайзит параметры для логирования аудита.
+
+    Обрабатывает ТОЛЬКО плоские dict (str -> value).
+    Вложенные dict/list не рекурсируются — их значения логируются как-есть.
+    """
     if isinstance(params, dict):
         sanitized = {}
         for k, v in params.items():

@@ -16,8 +16,9 @@ from jdbc_oracle_mcp.db import transaction  # noqa: F401
 
 
 def main():
-    validate_config()
     setup_logging()
+    validate_config()
+    plsql._init_db_objects()
     mcp.run(transport="stdio")
 
 

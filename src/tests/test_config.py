@@ -5,9 +5,11 @@ import pytest
 
 
 def _reload_config():
-    """Перезагружает config с учётом текущих env vars."""
+    """Перезагружает config и зависимости с учётом текущих env vars."""
     if "jdbc_oracle_mcp.core.config" in sys.modules:
         importlib.reload(sys.modules["jdbc_oracle_mcp.core.config"])
+    if "jdbc_oracle_mcp.db.schema_pool" in sys.modules:
+        importlib.reload(sys.modules["jdbc_oracle_mcp.db.schema_pool"])
 
 
 class TestMcpModeParsing:
@@ -52,17 +54,23 @@ class TestWriteSchemas:
         assert "TESTSCHEMA" in WRITE_SCHEMAS
         assert "OTHERSCHEMA" in WRITE_SCHEMAS
 
-    def test_is_schema_writable_in_readwrite(self, readwrite_env):
+    def test_validate_write_schema_ok(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.core.config import is_schema_writable
-        assert is_schema_writable("TESTSCHEMA") is True
-        assert is_schema_writable("TESTSCHEMA".lower()) is True
-        assert is_schema_writable("BADSCHEMA") is False
+        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        validate_write_schema("TESTSCHEMA")
+        validate_write_schema("testschema")
 
-    def test_readonly_blocks_write(self, readonly_env):
+    def test_validate_write_schema_rejects_bad(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.core.config import is_schema_writable
-        assert is_schema_writable("ANYSCHEMA") is False
+        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        with pytest.raises(ValueError):
+            validate_write_schema("BADSCHEMA")
+
+    def test_validate_write_schema_blocks_readonly(self, readonly_env):
+        _reload_config()
+        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        with pytest.raises(ValueError, match="readonly"):
+            validate_write_schema("ANYSCHEMA")
 
 
 class TestValidateConfig:
