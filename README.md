@@ -1,4 +1,4 @@
-# jdbc-oracle-mcp
+# JdbcOracleMcp
 
 MCP-сервер для подключения AI-агентов к Oracle 10g XE через JDBC (JayDeBeApi). Предоставляет инструменты для чтения схемы, выполнения запросов, изменения данных и работы с PL/SQL пакетами.
 
@@ -40,6 +40,7 @@ pip install -e ".[test]"
 | `AUDIT_ENABLED` | Нет | `true` | Включить аудит (`true`/`false`) |
 | `AUDIT_LOG_PATH` | Нет | `mcp_audit.log` | Путь к файлу аудита |
 | `QUERY_LOG_PATH` | Нет | `mcp_queries.log` | Путь к файлу логов запросов |
+| `ALLOW_UNRESTRICTED_SQL` | Нет | `false` | Разрешить `execute_sql_script` без указания схемы |
 
 ## Режимы работы
 
@@ -73,7 +74,7 @@ pip install -e ".[test]"
 | `update_rows(schema, table, values, where, dry_run)` | Обновление строк |
 | `delete_rows(schema, table, where, dry_run)` | Удаление строк |
 | `execute_package(schema, package, procedure, params, dry_run)` | Выполнение PL/SQL процедуры |
-| `execute_sql_script(sql, dry_run)` | Выполнение PL/SQL блока |
+| `execute_sql_script(sql, schema, dry_run)` | Выполнение PL/SQL блока (требует валидную schema) |
 
 ### Транзакции (readwrite)
 
@@ -89,10 +90,12 @@ pip install -e ".[test]"
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "oracle": {
-      "command": "jdbc-oracle-mcp",
-      "env": {
+      "type": "local",
+      "command": ["jdbc-oracle-mcp"],
+      "enabled": true,
+      "environment": {
         "ORACLE_JDBC_JAR": "/path/to/ojdbc8.jar",
         "ORACLE_JDBC_URL": "jdbc:oracle:thin:@localhost:1521:xe",
         "ORACLE_USER": "myuser",
@@ -108,10 +111,12 @@ pip install -e ".[test]"
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "oracle": {
-      "command": "jdbc-oracle-mcp",
-      "env": {
+      "type": "local",
+      "command": ["jdbc-oracle-mcp"],
+      "enabled": true,
+      "environment": {
         "ORACLE_JDBC_JAR": "/path/to/ojdbc8.jar",
         "ORACLE_JDBC_URL": "jdbc:oracle:thin:@localhost:1521:xe",
         "ORACLE_USER": "myuser",
@@ -175,6 +180,7 @@ execute_package("HR", "HR_API", "CREATE_EMPLOYEE", {"P_FIRST_NAME": "John", "P_L
 - **Таймауты:** Запрос, превысивший `QUERY_TIMEOUT` секунд, прерывается.
 - **Dry-run:** Любой DML-инструмент поддерживает `dry_run=True` для предпросмотра SQL без выполнения.
 - **Валидация имён:** Схема, таблица, пакет и процедура проверяются по шаблону Oracle: 1-30 символов, начинаются с буквы, допускают `A-Z`, `0-9`, `_`, `$`, `#`.
+- **execute_sql_script валидация:** Требует явного параметра `schema` из `WRITE_SCHEMAS`. Обход только через `ALLOW_UNRESTRICTED_SQL=true`.
 
 ## Тестирование
 
