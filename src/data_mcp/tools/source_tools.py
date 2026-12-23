@@ -16,8 +16,8 @@ def list_sources() -> str:
 
     if not SOURCES:
         return (
-            "Источники не настроены. Задай переменные в env-файле сервера "
-            "(DATA_MCP_ENV) и перезапусти сервер."
+            "Источники не настроены. Добавьте секцию sources "
+            "в YAML-конфиг сервера и перезапустите сервер."
         )
 
     type_labels = {"oracle": "Oracle", "postgres": "PostgreSQL", "kafka": "Kafka"}

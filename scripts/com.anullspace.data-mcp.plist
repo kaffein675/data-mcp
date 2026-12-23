@@ -12,8 +12,8 @@
     <string>__REPO_DIR__</string>
     <key>EnvironmentVariables</key>
     <dict>
-        <key>DATA_MCP_ENV</key>
-        <string>__HOME__/.config/data-mcp/data-mcp.env</string>
+        <key>DATA_MCP_CONFIG</key>
+        <string>__HOME__/.config/data-mcp/config.yaml</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>

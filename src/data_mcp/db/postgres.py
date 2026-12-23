@@ -5,9 +5,7 @@ JDBC-соединение с PostgreSQL.
 """
 import jaydebeapi
 
-from data_mcp.core.config import (
-    PG_JDBC_JAR, PG_JDBC_URL, PG_USER, PG_PASSWORD, get_source,
-)
+from data_mcp.core.config import get_source
 from data_mcp.db.connection import _connect
 
 
@@ -27,32 +25,25 @@ def get_connection(source: str = None, autocommit: bool = True) -> jaydebeapi.Co
                 f"Настроено несколько источников PostgreSQL: {', '.join(of_type)}. "
                 f"Укажите параметр source явно (список источников — у инструмента list_sources)."
             )
-        if of_type:
-            source = of_type[0]
+        if not of_type:
+            raise RuntimeError(
+                "Источник PostgreSQL не настроен. Добавьте блок с type: postgres "
+                "в секцию sources конфига (см. list_sources)."
+            )
+        source = of_type[0]
 
-    if source is None:
-        # Ни именованных, ни дефолтного — плоский путь даст внятную ошибку _connect.
-        props = {
-            "user": PG_USER,
-            "password": PG_PASSWORD,
-        }
-        conn = _connect(
-            "org.postgresql.Driver", PG_JDBC_JAR, PG_JDBC_URL, props,
-            "PostgreSQL", "POSTGRES",
-        )
-    else:
-        src = get_source(source)
-        cfg = src["config"]
-        props = {
-            "user": cfg["user"],
-            "password": cfg["password"],
-        }
-        prefix = src["vars"]["jar"].rsplit("_JDBC_JAR", 1)[0]
-        label = "PostgreSQL" if src["name"] == "postgres" else f"PostgreSQL '{src['name']}'"
-        conn = _connect(
-            "org.postgresql.Driver",
-            cfg["jar"], cfg["url"], props, label, prefix,
-        )
+    src = get_source(source)
+    cfg = src["config"]
+    props = {
+        "user": cfg["user"],
+        "password": cfg["password"],
+    }
+    label = "PostgreSQL" if src["name"] == "postgres" else f"PostgreSQL '{src['name']}'"
+    hint = f"источник '{src['name']}'"
+    conn = _connect(
+        "org.postgresql.Driver",
+        cfg["jar"], cfg["url"], props, label, hint,
+    )
     conn.autocommit = autocommit
     return conn
 

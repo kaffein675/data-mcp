@@ -1,6 +1,6 @@
 # data-mcp
 
-MCP-сервер для подключения AI-агентов к источникам данных: **Oracle 10g XE**, **PostgreSQL** и **Kafka**. Инструменты регистрации только для включённых источников — каждый настраивается своими переменными окружения.
+MCP-сервер для подключения AI-агентов к источникам данных: **Oracle 10g XE**, **PostgreSQL** и **Kafka**. Инструменты регистрации только для включённых источников; настройки — в YAML-конфиге.
 
 ## Системные требования
 
@@ -29,14 +29,76 @@ pip install -e ".[test]"
 Один инстанс обслуживает все MCP-сессии: JVM с JDBC-драйверами греется один раз
 (~100 МБ платятся один раз, а не на каждую сессию клиента).
 
+### Конфигурация
+
+Все настройки — в YAML-файле `~/.config/data-mcp/config.yaml`
+(путь можно переопределить переменной окружения `DATA_MCP_CONFIG`):
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 8000
+
+mode: readonly            # readonly (по умолчанию) или readwrite
+
+write_schemas:            # схемы Oracle для записи (readwrite; верхний регистр)
+  - TRCARD
+
+postgres_write_schemas:   # схемы PostgreSQL (регистр важен)
+  - public
+
+sources:
+  oracle:                 # имя ключа = имя источника для параметра source
+    type: oracle
+    jar: /path/to/ojdbc8.jar
+    url: jdbc:oracle:thin:@host:1521:xe
+    user: user
+    password: pass
+
+  sales:                  # второй Oracle
+    type: oracle
+    jar: /path/to/ojdbc8.jar
+    url: jdbc:oracle:thin:@host2:1521:xe
+    user: user
+    password: pass
+
+  analytics:              # PostgreSQL
+    type: postgres
+    jar: /path/to/postgresql.jar
+    url: jdbc:postgresql://host:5432/db
+    user: user
+    password: pass
+
+  prod:                   # второй Kafka-кластер
+    type: kafka
+    bootstrap_servers: prod-host:9092
+
+limits:
+  #default_row_limit: 100
+  #insert_batch_size: 1000
+  #max_write_rows: 10000
+  #plsql_max_out_rows: 100
+  #query_timeout: 30
+  #transaction_idle_timeout: 300
+  #kafka_consume_limit: 100
+
+settings:
+  #log_enabled: false          # выключатель логов и аудита
+  #audit_enabled: true
+  #audit_log_path: mcp_audit.log
+  #query_log_path: mcp_queries.log
+  #allow_unrestricted_sql: false
+```
+
+Файл содержит пароли — держите `chmod 600`. Источник с неполным набором полей
+отключается с предупреждением при старте (сервер не падает).
+
 ### Запуск вручную
 
 ```bash
-DATA_MCP_ENV=~/.config/data-mcp/data-mcp.env data-mcp
+data-mcp                                      # конфиг по умолчанию
+DATA_MCP_CONFIG=/path/to/config.yaml data-mcp
 ```
-
-Все настройки берутся из env-файла `DATA_MCP_ENV` (формат `KEY=VALUE`, см. шаблон ниже);
-реальные переменные окружения имеют приоритет над файлом.
 
 ### Автозапуск через launchd (при логине на маке)
 
@@ -45,7 +107,7 @@ scripts/install-launchd.sh
 ```
 
 Скрипт:
-1. Создаёт шаблон env-файла `~/.config/data-mcp/data-mcp.env` (chmod 600) — **заполни его** настройками источников и запусти скрипт ещё раз.
+1. Создаёт шаблон конфига `~/.config/data-mcp/config.yaml` (chmod 600) — **заполни его** настройками источников и запусти скрипт ещё раз.
 2. Устанавливает LaunchAgent `com.anullspace.data-mcp` (`RunAtLoad` + `KeepAlive`) — сервер поднимается при логине и перезапускается при падении.
 3. Логи: `~/Library/Logs/data-mcp.{out,err}.log`.
 
@@ -75,102 +137,30 @@ scripts/install-launchd.sh --uninstall                 # удалить
 ```
 
 Сервер слушает только `127.0.0.1` — снаружи недоступен, авторизация не требуется.
-Для другого адреса/порта: `MCP_HOST` / `MCP_PORT` (в env-файле сервера).
+Для другого адреса/порта: `server.host` / `server.port` в конфиге.
 
 ### Ошибки
 
 - Порт занят — при старте выводится понятная ошибка с командами `lsof`/`launchctl` для поиска и остановки старого инстанса.
-- Нет JAR / БД недоступна / Kafka не отвечает — инструмент вернёт сообщение с причиной и подсказкой, какие переменные проверить (`ORACLE_JDBC_JAR`, `ORACLE_JDBC_URL` и т.д.).
-- Ни один источник не настроен — сервер не стартует с перечислением обязательных переменных.
+- Нет JAR / БД недоступна / Kafka не отвечает — инструмент вернёт сообщение с причиной и подсказкой, какие поля источника в конфиге проверить (`jar`, `url`, `user`, `password`).
+- Ни один источник не настроен — сервер не стартует с примером секции `sources`.
 
 ## Источники данных
 
-Источник включается автоматически, если заданы **все** его обязательные переменные окружения. partially-настроенный источник отключается с предупреждением (чтобы, например, унаследованный из shell `ORACLE_PASSWORD` не включал Oracle случайно).
+Источник включается, если в его блоке заданы **все** обязательные поля:
+`jar`, `url`, `user`, `password` — для Oracle/PostgreSQL; `bootstrap_servers` — для Kafka.
+Частично заполненный источник отключается с предупреждением.
 
-### Несколько баз и кластеров одного типа
-
+Имя источника — ключ блока в `sources:` (приводится к нижнему регистру).
 Можно настроить **несколько Oracle, несколько PostgreSQL и несколько Kafka-кластеров** одновременно.
-Дефолтный источник — переменные без имени (`ORACLE_JDBC_URL`); дополнительные — с именем инстанса между типом и полем:
-
-```bash
-# Дефолтный Oracle (имя источника: "oracle")
-ORACLE_JDBC_URL=jdbc:oracle:thin:@host1:1521:xe
-
-# Второй Oracle (имя источника: "sales")
-ORACLE_SALES_JDBC_JAR=/path/to/ojdbc8.jar
-ORACLE_SALES_JDBC_URL=jdbc:oracle:thin:@host2:1521:xe
-ORACLE_SALES_USER=user
-ORACLE_SALES_PASSWORD=pass
-
-# Второй PostgreSQL (имя: "analytics"), второй Kafka-кластер (имя: "prod")
-POSTGRES_ANALYTICS_JDBC_URL=jdbc:postgresql://host:5432/analytics
-KAFKA_PROD_BOOTSTRAP_SERVERS=prod-host:9092
-```
-
-Имена источников нечувствительны к регистру в переменных (`ORACLE_SALES_*` → источник `sales`),
-ключевое слово `DEFAULT` (`ORACLE_DEFAULT_JDBC_URL`) эквивалентно дефолтному источнику.
 
 **Как агент выбирает источник:**
 
 - Инструмент `list_sources` возвращает все настроенные источники (имя, тип, адрес — без паролей).
 - У большинства инструментов есть параметр `source`: передайте имя (`source="sales"`).
-- Если источник типа один (или настроен только дефолтный) — `source` не нужен.
+- Если источник типа один — `source` не нужен.
 - Если источников типа несколько, а `source` не передан — инструмент вернёт список доступных имён.
 - Транзакции изолированы по источнику: `source="sales"` и дефолтный Oracle могут держать активные транзакции параллельно.
-
-### Oracle
-
-| Переменная | Описание |
-|---|---|
-| `ORACLE_JDBC_JAR` | Путь к ojdbc*.jar |
-| `ORACLE_JDBC_URL` | JDBC URL, например `jdbc:oracle:thin:@localhost:1521:xe` |
-| `ORACLE_USER` | Логин Oracle |
-| `ORACLE_PASSWORD` | Пароль Oracle |
-
-### PostgreSQL
-
-| Переменная | Описание |
-|---|---|
-| `POSTGRES_JDBC_JAR` | Путь к postgresql-42*.jar |
-| `POSTGRES_JDBC_URL` | JDBC URL, например `jdbc:postgresql://localhost:5432/mydb` |
-| `POSTGRES_USER` | Логин PostgreSQL |
-| `POSTGRES_PASSWORD` | Пароль PostgreSQL |
-
-### Kafka
-
-| Переменная | Описание |
-|---|---|
-| `KAFKA_BOOTSTRAP_SERVERS` | Адрес брокера, например `localhost:9092` |
-
-## Общие параметры
-
-| Переменная | Обязательная | По умолчанию | Описание |
-|---|---|---|---|
-| `DATA_MCP_ENV` | Нет | — | Путь к env-файлу с настройками (KEY=VALUE); окружение имеет приоритет |
-| `MCP_HOST` | Нет | `127.0.0.1` | Адрес HTTP-сервера |
-| `MCP_PORT` | Нет | `8000` | Порт HTTP-сервера |
-| `MCP_MODE` | Нет | `readonly` | Режим работы: `readonly` или `readwrite` |
-| `LOG_ENABLED` | Нет | `false` | **Выключатель логов.** `false` — файловые логи и аудит не пишутся вообще |
-| `AUDIT_ENABLED` | Нет | `true` | Аудит DML/PLSQL-операций (действует только при `LOG_ENABLED=true`) |
-| `AUDIT_LOG_PATH` | Нет | `mcp_audit.log` | Путь к файлу аудита |
-| `QUERY_LOG_PATH` | Нет | `mcp_queries.log` | Путь к файлу логов запросов |
-| `DEFAULT_ROW_LIMIT` | Нет | `100` | Максимум строк в SELECT-запросах |
-| `INSERT_BATCH_SIZE` | Нет | `1000` | Максимум строк за одну вставку |
-| `MAX_WRITE_ROWS` | Нет | `10000` | Максимум затронутых строк в UPDATE/DELETE |
-| `PLSQL_MAX_OUT_ROWS` | Нет | `100` | Максимум строк вывода PL/SQL |
-| `QUERY_TIMEOUT` | Нет | `30` | Таймаут запроса в секундах |
-| `TRANSACTION_IDLE_TIMEOUT` | Нет | `300` | Таймаут бездействия транзакции |
-| `ALLOW_UNRESTRICTED_SQL` | Нет | `false` | Разрешить `oracle_execute_sql_script` без указания схемы |
-| `KAFKA_CONSUME_LIMIT` | Нет | `100` | Максимум сообщений при consume |
-
-## Схемы для записи
-
-| Переменная | Источник | Примечание |
-|---|---|---|
-| `WRITE_SCHEMAS` | Oracle | Комма-список, приводится к верхнему регистру |
-| `POSTGRES_WRITE_SCHEMAS` | PostgreSQL | Комма-список, **регистр важен** (PG чувствителен к регистру схем) |
-
-Обе требуются только в `readwrite`-режиме.
 
 ## Инструменты
 
@@ -257,7 +247,7 @@ KAFKA_PROD_BOOTSTRAP_SERVERS=prod-host:9092
 }
 ```
 
-Настройки источников задаются на стороне сервера (env-файл `~/.config/data-mcp/data-mcp.env`),
+Настройки источников задаются на стороне сервера (конфиг `~/.config/data-mcp/config.yaml`),
 а не в конфиге клиента.
 
 ### Использование инструментов
@@ -292,13 +282,13 @@ pg_delete_rows("public", "users", where={"id": 5}, dry_run=True)
 
 - **SQL-инъекции:** Все DML-операции используют параметризованные запросы (`?` placeholders). `execute_query` проверяет, что запрос начинается с `SELECT`, не содержит `;` и запрещённых ключевых слов (включая `COPY` для PG).
 - **Валидация идентификаторов:** Имена схем/таблиц проверяются по правилам БД (Oracle: 1-30 символов `A-Za-z0-9_$#`; PostgreSQL: 1-63 символа `A-Za-z0-9_`).
-- **Лимиты строк:** `MAX_WRITE_ROWS` ограничивает UPDATE/DELETE, `INSERT_BATCH_SIZE` — вставку, `DEFAULT_ROW_LIMIT`/`KAFKA_CONSUME_LIMIT` — чтение.
-- **Транзакции:** Автоматический ROLLBACK при ошибке в DML-операции; авто-rollback по `TRANSACTION_IDLE_TIMEOUT`. В серверном режиме состояние транзакций изолировано по MCP-сессиям — параллельные клиенты не видят и не рвут транзакции друг друга.
-- **Аудит:** DML/PLSQL/produce-операции логируются в `mcp_audit.log` — только при `LOG_ENABLED=true` и `AUDIT_ENABLED=true`.
-- **Логи по умолчанию выключены:** `LOG_ENABLED=false` — ни один файл не создаётся.
-- **Таймауты:** `QUERY_TIMEOUT` прерывает долгие запросы и чтение Kafka.
+- **Лимиты строк:** `limits.max_write_rows` ограничивает UPDATE/DELETE, `insert_batch_size` — вставку, `default_row_limit`/`kafka_consume_limit` — чтение.
+- **Транзакции:** Автоматический ROLLBACK при ошибке в DML-операции; авто-rollback по `transaction_idle_timeout`. В серверном режиме состояние транзакций изолировано по MCP-сессиям — параллельные клиенты не видят и не рвут транзакции друг друга.
+- **Аудит:** DML/PLSQL/produce-операции логируются в файл аудита — только при `log_enabled: true` и `audit_enabled: true`.
+- **Логи по умолчанию выключены:** `log_enabled: false` — ни один файл не создаётся.
+- **Таймауты:** `query_timeout` прерывает долгие запросы и чтение Kafka.
 - **Dry-run:** Любой write-инструмент поддерживает `dry_run=True`.
-- **Пулы схем:** Запись разрешена только в схемы из `WRITE_SCHEMAS` / `POSTGRES_WRITE_SCHEMAS`.
+- **Пулы схем:** Запись разрешена только в схемы из `write_schemas` / `postgres_write_schemas`.
 
 ## Тестирование
 
@@ -323,5 +313,5 @@ JVM с JDBC-драйверами стоит ~100 МБ. При per-сессийн
 **Как читать Kafka с начала топика?**
 `kafka_consume("topic", from_offset=0)`.
 
-**Зачем `LOG_ENABLED`, если раньше логи всегда писались?**
-Чтобы MCP-сервер по умолчанию не создавал файлы логов в рабочей директории клиента. Включается явно: `LOG_ENABLED=true`.
+**Зачем `log_enabled`, если раньше логи всегда писались?**
+Чтобы MCP-сервер по умолчанию не создавал файлы логов в рабочей директории клиента. Включается явно: `settings.log_enabled: true`.

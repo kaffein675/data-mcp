@@ -5,6 +5,8 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+from tests.helpers import write_config, oracle_source, pg_source
+
 
 def _reload_for_pg():
     """Перезагружает все зависимости PostgreSQL-модулей."""
@@ -145,7 +147,7 @@ class TestPgWriteSchemas:
         from data_mcp.db.schema_pool import format_pg_write_schemas
         result = format_pg_write_schemas()
         assert "readonly" in result
-        assert "POSTGRES_WRITE_SCHEMAS" in result
+        assert "postgres_write_schemas" in result
 
     def test_format_readwrite(self, pg_readwrite_env):
         _reload_for_pg()
@@ -419,8 +421,14 @@ class TestPgTransactions:
         mock_conn.commit.assert_not_called()
         clear_transaction("postgres")
 
-    def test_oracle_and_pg_transactions_isolated(self, pg_readwrite_env, readwrite_env):
+    def test_oracle_and_pg_transactions_isolated(self, config_file):
         """Транзакции Oracle и PostgreSQL независимы."""
+        write_config(config_file, {
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "postgres_write_schemas": ["public"],
+            "sources": {"oracle": oracle_source(), "postgres": pg_source()},
+        })
         _reload_for_pg()
         from data_mcp.db.transaction import (
             get_active_connection,

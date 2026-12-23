@@ -1,7 +1,10 @@
 import importlib
 import os
 import sys
+
 import pytest
+
+from tests.helpers import write_config, oracle_source
 
 
 def _reload_modules():
@@ -26,12 +29,14 @@ class TestFormatWriteSchemas:
         assert "TESTSCHEMA" in result
         assert "OTHERSCHEMA" in result
 
-    def test_readwrite_no_schemas(self, env_cleanup):
-        os.environ["MCP_MODE"] = "readwrite"
-        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
-        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
-        os.environ["ORACLE_USER"] = "u"
-        os.environ["ORACLE_PASSWORD"] = "p"
+    def test_readwrite_no_schemas(self, config_file):
+        write_config(config_file, {
+            "mode": "readwrite",
+            "sources": {"oracle": {
+                "type": "oracle", "jar": "/fake.jar",
+                "url": "jdbc:oracle:thin:@x", "user": "u", "password": "p",
+            }},
+        })
         _reload_modules()
         from data_mcp.db.schema_pool import format_write_schemas
         result = format_write_schemas()

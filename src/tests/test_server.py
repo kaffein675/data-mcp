@@ -34,6 +34,6 @@ class TestCheckPortAvailable:
             err = capsys.readouterr().err
             assert "занят" in err or "не удалось занять" in err
             assert str(port) in err
-            assert "MCP_PORT" in err
+            assert "server.port" in err
         finally:
             blocker.close()

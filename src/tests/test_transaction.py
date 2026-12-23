@@ -145,8 +145,15 @@ class TestRollbackTransaction:
 
 
 class TestIdleTimeout:
-    def test_idle_timeout_auto_rollback(self, readwrite_env):
-        os.environ["TRANSACTION_IDLE_TIMEOUT"] = "1"
+    def test_idle_timeout_auto_rollback(self, readwrite_env, write_cfg):
+        write_cfg({
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "limits": {"transaction_idle_timeout": 1},
+            "sources": {"oracle": {"type": "oracle", "jar": "/fake.jar",
+                                   "url": "jdbc:oracle:thin:@x",
+                                   "user": "u", "password": "p"}},
+        })
         _reload_for_txn()
         from data_mcp.db import transaction as txn_mod
         mock_conn = MagicMock()
@@ -218,9 +225,16 @@ class TestSessionIsolation:
             conn1.rollback.assert_called_once()
             assert txn_mod.get_active_connection("oracle") is conn2
 
-    def test_idle_timeout_other_session_cleaned_without_error(self, readwrite_env):
+    def test_idle_timeout_other_session_cleaned_without_error(self, readwrite_env, write_cfg):
         """Просроченная транзакция чужой сессии чистится молча, свою не трогаем."""
-        os.environ["TRANSACTION_IDLE_TIMEOUT"] = "1"
+        write_cfg({
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "limits": {"transaction_idle_timeout": 1},
+            "sources": {"oracle": {"type": "oracle", "jar": "/fake.jar",
+                                   "url": "jdbc:oracle:thin:@x",
+                                   "user": "u", "password": "p"}},
+        })
         _reload_for_txn()
         from data_mcp.db import transaction as txn_mod
 

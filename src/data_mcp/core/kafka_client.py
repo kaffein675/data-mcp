@@ -13,7 +13,7 @@ import logging
 import threading
 from typing import Dict, Optional
 
-from data_mcp.core.config import KAFKA_BOOTSTRAP_SERVERS, SOURCES, get_source
+from data_mcp.core.config import SOURCES, get_source
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +48,8 @@ def _resolve_source(source: Optional[str]) -> str:
         return kafka_sources[0]
     if not kafka_sources:
         raise RuntimeError(
-            "Источник Kafka не настроен. Задайте KAFKA_BOOTSTRAP_SERVERS "
-            "(или именованные KAFKA_<ИМЯ>_BOOTSTRAP_SERVERS)."
+            "Источник Kafka не настроен. Добавьте блок с type: kafka "
+            "в секцию sources конфига (см. list_sources)."
         )
     raise RuntimeError(
         f"Настроено несколько Kafka-кластеров: {', '.join(sorted(kafka_sources))}. "
@@ -58,9 +58,7 @@ def _resolve_source(source: Optional[str]) -> str:
 
 
 def _bootstrap_for(source: str) -> str:
-    """Bootstrap-адрес кластера; дефолтный берётся из плоской переменной."""
-    if source == "kafka" and source not in SOURCES:
-        return KAFKA_BOOTSTRAP_SERVERS
+    """Bootstrap-адрес кластера Kafka."""
     return get_source(source, "kafka")["config"]["bootstrap_servers"]
 
 

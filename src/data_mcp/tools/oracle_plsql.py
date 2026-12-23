@@ -166,7 +166,7 @@ def oracle_execute_package(
     """
     Выполняет процедуру PL/SQL пакета.
 
-    ВАЖНО: Только в readwrite режиме. Схема должна быть в WRITE_SCHEMAS.
+    ВАЖНО: Только в readwrite режиме. Схема должна быть в write_schemas.
     OUT-параметры возвращаются через DBMS_OUTPUT (префикс OUT_).
 
     Args:
@@ -447,8 +447,8 @@ def oracle_execute_sql_script(
     Выполняет многострочный PL/SQL блок.
 
     ВАЖНО: Только в readwrite режиме.
-    Требует указания schema (схема должна быть в WRITE_SCHEMAS),
-    либо ALLOW_UNRESTRICTED_SQL=true.
+    Требует указания schema (схема должна быть в write_schemas),
+    либо allow_unrestricted_sql: true в конфиге.
     Поддерживает BEGIN...END; блоки, DML-операции, DBMS_OUTPUT.
 
     Args:

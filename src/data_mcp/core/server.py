@@ -1,10 +1,10 @@
 """
 MCP-сервер для подключения к источникам данных через JDBC (JayDeBeApi)
 и kafka-python-ng. Работает как постоянный HTTP-сервер (streamable-http)
-на 127.0.0.1:MCP_PORT — один инстанс на все MCP-сессии, JVM греется один раз.
+на 127.0.0.1:<port> — один инстанс на все MCP-сессии, JVM греется один раз.
 
 Поддерживает режимы: readonly (default) и readwrite.
-JDBC driver должен быть размещён пользователем и указан через соответствующую переменную.
+JDBC driver должен быть размещён пользователем и указан в конфиге (поле jar).
 Инструменты регистрируются только для включённых источников (см. core.sources).
 """
 import socket
@@ -45,6 +45,9 @@ def check_port_available(host: str, port: int) -> socket.socket:
     либо завершает процесс с внятной ошибкой, если порт занят.
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # SO_REUSEADDR: TIME_WAIT-соединения от прошлого инстанса не должны
+    # мешать заняттию порта при быстром рестарте.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
     except OSError as e:
@@ -55,7 +58,7 @@ def check_port_available(host: str, port: int) -> socket.socket:
             f"  launchctl print gui/$(id -u)/com.anullspace.data-mcp\n"
             f"  lsof -iTCP:{port} -sTCP:LISTEN\n"
             f"Остановить старый инстанс: launchctl kickstart -k gui/$(id -u)/com.anullspace.data-mcp\n"
-            f"Или задайте другой порт через MCP_PORT.",
+            f"Или задайте другой порт через server.port в конфиге.",
             file=sys.stderr,
         )
         sys.exit(1)

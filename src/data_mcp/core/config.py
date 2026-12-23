@@ -1,57 +1,87 @@
 """
-Конфигурация MCP-сервера для подключения к источникам данных.
-Поддержка режимов: readonly (default), readwrite.
+Конфигурация MCP-сервера — из YAML-файла.
 
-Переменные могут задаваться через окружение или env-файл DATA_MCP_ENV
-(KEY=VALUE на строку); реальные переменные окружения имеют приоритет.
+Путь к файлу: переменная DATA_MCP_CONFIG или ~/.config/data-mcp/config.yaml.
+
+Структура файла:
+
+    server:
+      host: 127.0.0.1
+      port: 8000
+    mode: readonly            # readonly | readwrite
+    write_schemas: [SCHEMA1]  # Oracle (readwrite)
+    postgres_write_schemas: [public]
+    sources:                  # см. core.sources.parse_sources
+      oracle:
+        type: oracle
+        jar: /path/ojdbc8.jar
+        url: jdbc:oracle:thin:@host:1521:xe
+        user: user
+        password: pass
+    limits:
+      default_row_limit: 100
+      ...
+    settings:
+      audit_enabled: true
+      ...
+
+Значения читаются при импорте модуля; validate_config() перечитывает
+файл при старте сервера (файл мог измениться после импорта).
 """
 import os
 import logging
 import sys
 from enum import Enum
-from typing import Optional
+
+import yaml
 
 
-def _load_env_file(path: str) -> None:
+# ==================== Загрузка YAML-конфига ====================
+
+CONFIG_PATH = os.path.expanduser(
+    os.environ.get("DATA_MCP_CONFIG") or "~/.config/data-mcp/config.yaml"
+)
+
+_KNOWN_SECTIONS = {"server", "mode", "write_schemas", "postgres_write_schemas",
+                   "sources", "limits", "settings"}
+
+
+def _load_yaml(path: str) -> dict:
     """
-    Загружает переменные из env-файла KEY=VALUE в os.environ,
-    не перезаписывая уже заданные переменные окружения.
-    Пустые строки и комментарии (#) пропускаются, кавычки обрезаются.
-    Файл отсутствует — не ошибка (сервер может запускаться без него).
+    Читает YAML-конфиг. Файл отсутствует — пустой dict (не ошибка:
+    сервер не стартует только если нет источников, см. validate_config).
+    Битый YAML или не-словарь на верхнем уровне — выход с ошибкой.
     """
-    if not path:
-        return
-    expanded = os.path.expanduser(path)
-    if not os.path.isfile(expanded):
-        print(
-            f"Предупреждение: DATA_MCP_ENV={path!r} — файл не найден, "
-            "используется только окружение.",
-            file=sys.stderr,
-        )
-        return
+    if not os.path.isfile(path):
+        return {}
     try:
-        with open(expanded, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "=" not in line:
-                    continue
-                key, _, value = line.partition("=")
-                key = key.strip()
-                value = value.strip().strip("\"'")
-                if key and key not in os.environ:
-                    os.environ[key] = value
-    except OSError as e:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError) as e:
+        print(f"Ошибка: не удалось прочитать конфиг {path!r}: {e}", file=sys.stderr)
+        sys.exit(1)
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
         print(
-            f"Ошибка: не удалось прочитать env-файл DATA_MCP_ENV={path!r}: {e}",
+            f"Ошибка: конфиг {path!r} должен быть словарём (KEY: value), "
+            f"получено {type(data).__name__}.",
             file=sys.stderr,
         )
         sys.exit(1)
+    return data
 
 
-# Env-файл загружаем ПЕРВЫМ — остальной конфиг читается уже с учётом него.
-_load_env_file(os.environ.get("DATA_MCP_ENV", ""))
+_raw_config = _load_yaml(CONFIG_PATH)
+
+# Неизвестные верхнеуровневые секции — предупреждаем (опечатки).
+for _section in sorted(_raw_config):
+    if _section not in _KNOWN_SECTIONS:
+        print(
+            f"Предупреждение: неизвестная секция '{_section}' в конфиге "
+            f"{CONFIG_PATH!r} — проигнорирована.",
+            file=sys.stderr,
+        )
 
 
 class McpMode(str, Enum):
@@ -64,7 +94,7 @@ class McpMode(str, Enum):
 
 
 def _parse_mode() -> McpMode:
-    raw = os.environ.get("MCP_MODE", "readonly").strip().lower()
+    raw = str(_raw_config.get("mode") or "readonly").strip().lower()
     if not raw:
         return McpMode.readonly
     try:
@@ -72,38 +102,36 @@ def _parse_mode() -> McpMode:
     except ValueError:
         valid = ", ".join(m.value for m in McpMode)
         print(
-            f"Ошибка: MCP_MODE={raw!r} — недопустимое значение. "
-            f"Допустимые: {valid}",
+            f"Ошибка: mode={raw!r} в конфиге {CONFIG_PATH!r} — "
+            f"недопустимое значение. Допустимые: {valid}",
             file=sys.stderr,
         )
         sys.exit(1)
 
 
-# ==================== Источники (включая именованные инстансы) ====================
+# ==================== Источники ====================
 
-# Все включённые источники: {имя: {"type", "name", "config", "vars"}}.
-# Дефолтный источник имеет имя, равное типу ("oracle", "postgres", "kafka").
+# Все включённые источники: {имя: {"type", "name", "config"}}.
 SOURCES: dict = {}
+# Предупреждения разбора источников (печатает validate_config при старте).
+SOURCE_WARNINGS: list = []
 
 
-def _build_sources() -> dict:
-    """Строит реестр источников из окружения (после загрузки env-файла)."""
+def _build_sources() -> tuple:
     from data_mcp.core import sources as _sources
-    return _sources.discover_sources()
+    return _sources.parse_sources(_raw_config.get("sources"))
 
 
-SOURCES = _build_sources()
+SOURCES, SOURCE_WARNINGS = _build_sources()
 
 
-def get_source(name: Optional[str] = None, type_name: Optional[str] = None) -> dict:
+def get_source(name: str = None, type_name: str = None) -> dict:
     """
     Возвращает конфигурацию источника по имени.
     name=None и type_name задан — единственный источник этого типа
     (ошибка, если их несколько: вернёт сообщение со списком имён).
     Бросает RuntimeError с внятным сообщением.
     """
-    from data_mcp.core import sources as _sources
-
     if name is not None:
         src = SOURCES.get(name)
         if src is None:
@@ -136,51 +164,86 @@ def source_config(name: str) -> dict:
     return get_source(name)["config"]
 
 
-# ==================== JDBC (дефолтный Oracle — обратно совместимые алиасы) ====
+# ==================== Лимиты ====================
 
-JDBC_JAR = os.environ.get("ORACLE_JDBC_JAR")
-JDBC_URL = os.environ.get("ORACLE_JDBC_URL")
-USER = os.environ.get("ORACLE_USER")
-PASSWORD = os.environ.get("ORACLE_PASSWORD")
-DEFAULT_ROW_LIMIT = int(os.environ.get("DEFAULT_ROW_LIMIT", "100"))
-INSERT_BATCH_SIZE = int(os.environ.get("INSERT_BATCH_SIZE", "1000"))
-MAX_WRITE_ROWS = int(os.environ.get("MAX_WRITE_ROWS", "10000"))
-PLSQL_MAX_OUT_ROWS = int(os.environ.get("PLSQL_MAX_OUT_ROWS", "100"))
-QUERY_TIMEOUT = int(os.environ.get("QUERY_TIMEOUT", "30"))
-TRANSACTION_IDLE_TIMEOUT = int(os.environ.get("TRANSACTION_IDLE_TIMEOUT", "300"))
-AUDIT_ENABLED = os.environ.get("AUDIT_ENABLED", "true").lower() in ("true", "1", "yes")
-ALLOW_UNRESTRICTED_SQL = os.environ.get("ALLOW_UNRESTRICTED_SQL", "false").lower() in ("true", "1", "yes")
-LOG_ENABLED = os.environ.get("LOG_ENABLED", "false").lower() in ("true", "1", "yes")
-AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "mcp_audit.log")
-QUERY_LOG_PATH = os.environ.get("QUERY_LOG_PATH", "mcp_queries.log")
+_limits = _raw_config.get("limits") or {}
+if not isinstance(_limits, dict):
+    print(
+        f"Ошибка: секция 'limits' в конфиге {CONFIG_PATH!r} должна быть словарём.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 
-# ==================== PostgreSQL ====================
 
-PG_JDBC_JAR = os.environ.get("POSTGRES_JDBC_JAR")
-PG_JDBC_URL = os.environ.get("POSTGRES_JDBC_URL")
-PG_USER = os.environ.get("POSTGRES_USER")
-PG_PASSWORD = os.environ.get("POSTGRES_PASSWORD")
+def _limit(key: str, default: int) -> int:
+    value = _limits.get(key, default)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        print(
+            f"Ошибка: limits.{key}={value!r} в конфиге {CONFIG_PATH!r} — "
+            f"должно быть целым числом.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
-# ==================== Kafka ====================
 
-KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS")
-KAFKA_CONSUME_LIMIT = int(os.environ.get("KAFKA_CONSUME_LIMIT", "100"))
+DEFAULT_ROW_LIMIT = _limit("default_row_limit", 100)
+INSERT_BATCH_SIZE = _limit("insert_batch_size", 1000)
+MAX_WRITE_ROWS = _limit("max_write_rows", 10000)
+PLSQL_MAX_OUT_ROWS = _limit("plsql_max_out_rows", 100)
+QUERY_TIMEOUT = _limit("query_timeout", 30)
+TRANSACTION_IDLE_TIMEOUT = _limit("transaction_idle_timeout", 300)
+KAFKA_CONSUME_LIMIT = _limit("kafka_consume_limit", 100)
+
+# ==================== Настройки (аудит, логирование) ====================
+
+_settings = _raw_config.get("settings") or {}
+if not isinstance(_settings, dict):
+    print(
+        f"Ошибка: секция 'settings' в конфиге {CONFIG_PATH!r} должна быть словарём.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def _flag(key: str, default: bool) -> bool:
+    value = _settings.get(key, default)
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "1", "yes")
+
+
+AUDIT_ENABLED = _flag("audit_enabled", True)
+ALLOW_UNRESTRICTED_SQL = _flag("allow_unrestricted_sql", False)
+LOG_ENABLED = _flag("log_enabled", False)
+AUDIT_LOG_PATH = str(_settings.get("audit_log_path", "mcp_audit.log"))
+QUERY_LOG_PATH = str(_settings.get("query_log_path", "mcp_queries.log"))
 
 # ==================== Сервер (HTTP-транспорт) ====================
 
-MCP_HOST = os.environ.get("MCP_HOST", "127.0.0.1").strip() or "127.0.0.1"
-_raw_port = os.environ.get("MCP_PORT", "8000").strip()
+_server = _raw_config.get("server") or {}
+if not isinstance(_server, dict):
+    print(
+        f"Ошибка: секция 'server' в конфиге {CONFIG_PATH!r} должна быть словарём.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+MCP_HOST = str(_server.get("host") or "127.0.0.1").strip() or "127.0.0.1"
+_raw_port = _server.get("port", 8000)
 try:
     MCP_PORT = int(_raw_port)
-except ValueError:
+except (TypeError, ValueError):
     print(
-        f"Ошибка: MCP_PORT={_raw_port!r} — должен быть числом (1–65535)",
+        f"Ошибка: server.port={_raw_port!r} в конфиге {CONFIG_PATH!r} — "
+        f"должен быть числом (1–65535)",
         file=sys.stderr,
     )
     sys.exit(1)
 if not 1 <= MCP_PORT <= 65535:
     print(
-        f"Ошибка: MCP_PORT={MCP_PORT} вне диапазона 1–65535",
+        f"Ошибка: server.port={MCP_PORT} вне диапазона 1–65535",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -189,74 +252,56 @@ if not 1 <= MCP_PORT <= 65535:
 
 mcp_mode = _parse_mode()
 
-# ==================== Пул схем для записи ====================
+# ==================== Пулы схем для записи ====================
 
-_raw_schemas = os.environ.get("WRITE_SCHEMAS", "").strip()
-WRITE_SCHEMAS: frozenset = frozenset(
-    s.upper() for s in _raw_schemas.split(",") if s.upper()
-)
 
-_raw_pg_schemas = os.environ.get("POSTGRES_WRITE_SCHEMAS", "").strip()
-# PostgreSQL-схемы чувствительны к регистру — не приводим к верхнему регистру.
-POSTGRES_WRITE_SCHEMAS: frozenset = frozenset(
-    s.strip() for s in _raw_pg_schemas.split(",") if s.strip()
-)
+def _schema_list(key: str, upper: bool) -> frozenset:
+    raw = _raw_config.get(key) or []
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        print(
+            f"Ошибка: {key} в конфиге {CONFIG_PATH!r} должен быть списком.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    items = [str(s).strip() for s in raw if str(s).strip()]
+    return frozenset(s.upper() for s in items) if upper else frozenset(items)
+
+
+# Oracle-схемы traditionally в верхнем регистре; PG — регистрозависимы.
+WRITE_SCHEMAS: frozenset = _schema_list("write_schemas", upper=True)
+POSTGRES_WRITE_SCHEMAS: frozenset = _schema_list("postgres_write_schemas", upper=False)
 
 
 def validate_config():
     """
     Проверяет конфигурацию:
-    - задан хотя бы один полностью настроенный источник данных;
-    - частичная конфигурация источника — предупреждение (источник отключается);
-    - для Oracle в readwrite-режиме заданы WRITE_SCHEMAS.
+    - перечитывает YAML-файл (мог измениться после импорта модуля);
+    - печатает предупреждения разбора источников;
+    - требует хотя бы один включённый источник;
+    - для Oracle в readwrite-режиме требует write_schemas.
     """
+    global _raw_config, SOURCES, SOURCE_WARNINGS
+
+    _raw_config = _load_yaml(CONFIG_PATH)
     from data_mcp.core import sources
+    SOURCES, SOURCE_WARNINGS = sources.parse_sources(_raw_config.get("sources"))
 
-    # Перезапускаем реестр: env-файл мог измениться после импорта модуля.
-    SOURCES.clear()
-    SOURCES.update(sources.discover_sources())
-
-    # Частично настроенные источники — предупреждаем, но не падаем:
-    # переменные могли унаследоваться из окружения (например, ORACLE_PASSWORD).
-    for source in sorted(sources.SOURCE_VARS):
-        if sources.partially_configured(source):
-            missing = sources.missing_vars(source)
-            print(
-                f"Предупреждение: источник '{source}' настроен неполностью "
-                f"(не заданы: {', '.join(missing)}) — источник отключён.",
-                file=sys.stderr,
-            )
-
-    # Частично настроенные именованные инстансы.
-    for type_name, (_prefix, fields) in sources.SOURCE_TYPES.items():
-        groups: dict = {}
-        for var in os.environ:
-            parsed = sources._parse_var(var, type_name)
-            if parsed is None:
-                continue
-            instance, field_key = parsed
-            if not instance:
-                continue  # дефолтный источник обработан выше
-            groups.setdefault(instance, {})[field_key] = var
-        for instance, field_keys in sorted(groups.items()):
-            if set(field_keys) != set(fields):
-                missing = [
-                    f"{_prefix}_{instance}_{suffix}"
-                    for key, suffix in fields.items() if key not in field_keys
-                ]
-                print(
-                    f"Предупреждение: источник '{type_name}/{instance}' настроен "
-                    f"неполностью (не заданы: {', '.join(missing)}) — источник отключён.",
-                    file=sys.stderr,
-                )
+    for warning in SOURCE_WARNINGS:
+        print(f"Предупреждение: {warning}", file=sys.stderr)
 
     if not SOURCES:
         print(
-            "Ошибка: не задан ни один источник данных. "
-            "Настройте Oracle (ORACLE_JDBC_JAR, ORACLE_JDBC_URL, ORACLE_USER, "
-            "ORACLE_PASSWORD), PostgreSQL (POSTGRES_JDBC_JAR, POSTGRES_JDBC_URL, "
-            "POSTGRES_USER, POSTGRES_PASSWORD) или Kafka (KAFKA_BOOTSTRAP_SERVERS). "
-            "Для именованных инстансов: ORACLE_<ИМЯ>_* и т.п.",
+            f"Ошибка: в конфиге {CONFIG_PATH} нет ни одного включённого источника. "
+            "Добавьте секцию sources, например:\n"
+            "  sources:\n"
+            "    oracle:\n"
+            "      type: oracle\n"
+            "      jar: /path/ojdbc8.jar\n"
+            "      url: jdbc:oracle:thin:@host:1521:xe\n"
+            "      user: user\n"
+            "      password: pass",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -264,15 +309,16 @@ def validate_config():
     has_oracle = any(s["type"] == "oracle" for s in SOURCES.values())
     if has_oracle and mcp_mode.can_write and not WRITE_SCHEMAS:
         print(
-            "Ошибка: режим readwrite требует WRITE_SCHEMAS "
-            "(например: SCHEMA1,SCHEMA2)",
+            "Ошибка: режим readwrite требует write_schemas "
+            "(список схем Oracle в конфиге, например: [SCHEMA1, SCHEMA2])",
             file=sys.stderr,
         )
         sys.exit(1)
 
     logger = logging.getLogger("data_mcp")
     logger.info(
-        "Config loaded | mode=%s | sources=%s | write_schemas=%s | http=%s:%s",
+        "Config loaded | file=%s | mode=%s | sources=%s | write_schemas=%s | http=%s:%s",
+        CONFIG_PATH,
         mcp_mode,
         ",".join(sorted(SOURCES)),
         WRITE_SCHEMAS or "(readonly)",
@@ -284,7 +330,7 @@ def validate_config():
 def setup_logging():
     """
     Настраивает файловое логирование запросов.
-    Если LOG_ENABLED=false (по умолчанию) — no-op, логи не пишутся.
+    Если settings.log_enabled=false (по умолчанию) — no-op, логи не пишутся.
     """
     if not LOG_ENABLED:
         return

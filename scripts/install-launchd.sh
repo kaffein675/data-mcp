@@ -7,13 +7,15 @@ LABEL="com.anullspace.data-mcp"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PLIST_SRC="$REPO_DIR/scripts/com.anullspace.data-mcp.plist"
 PLIST_DST="$HOME/Library/LaunchAgents/$LABEL.plist"
-ENV_FILE="$HOME/.config/data-mcp/data-mcp.env"
+CONFIG_DIR="$HOME/.config/data-mcp"
+CONFIG_FILE="$CONFIG_DIR/config.yaml"
+OLD_ENV_FILE="$CONFIG_DIR/data-mcp.env"
 DOMAIN="gui/$(id -u)"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
     rm -f "$PLIST_DST"
-    echo "Агент $LABEL удалён (env-файл $ENV_FILE не тронут)."
+    echo "Агент $LABEL удалён (конфиг $CONFIG_FILE не тронут)."
     exit 0
 fi
 
@@ -23,60 +25,80 @@ if [[ ! -x "$REPO_DIR/.venv/bin/data-mcp" ]]; then
     exit 1
 fi
 
-# Env-файл с настройками источников (создаётся один раз, не перезаписывается)
-mkdir -p "$(dirname "$ENV_FILE")"
-if [[ ! -f "$ENV_FILE" ]]; then
-    cat > "$ENV_FILE" <<'EOF'
-# Настройки data-mcp (KEY=VALUE). Реальные переменные окружения имеют приоритет.
+# Конфиг с настройками источников (создаётся один раз, не перезаписывается)
+mkdir -p "$CONFIG_DIR"
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    cat > "$CONFIG_FILE" <<'EOF'
+# Конфиг data-mcp (YAML). chmod 600 — тут пароли.
+# Список настроенных источников агент видит через инструмент list_sources.
+
+server:
+  host: 127.0.0.1
+  port: 8000
+
+# readonly (по умолчанию) или readwrite
+mode: readonly
+
+# Схемы Oracle, доступные для записи (только readwrite; верхний регистр):
+#write_schemas:
+#  - SCHEMA1
+
+# Схемы PostgreSQL, доступные для записи (регистр важен):
+#postgres_write_schemas:
+#  - public
+
+# Источники данных. Имя ключа — имя источника для параметра source
+# у инструментов. Частично заполненный источник отключается с предупреждением.
+sources: {}
+#  oracle:                      # дефолтный Oracle
+#    type: oracle
+#    jar: /path/to/ojdbc8.jar
+#    url: jdbc:oracle:thin:@host:1521:xe
+#    user: user
+#    password: pass
 #
-# Источники: дефолтный (без имени) и именованные инстансы одного типа.
-# Именованный: ORACLE_<ИМЯ>_<ПОЛЕ>, например ORACLE_SALES_JDBC_URL.
-# Список источников доступен агенту через инструмент list_sources.
+#  sales:                       # второй Oracle
+#    type: oracle
+#    jar: /path/to/ojdbc8.jar
+#    url: jdbc:oracle:thin:@host2:1521:xe
+#    user: user
+#    password: pass
 #
-# Oracle (дефолтный):
-#ORACLE_JDBC_JAR=/path/to/ojdbc8.jar
-#ORACLE_JDBC_URL=jdbc:oracle:thin:@host:1521:SID
-#ORACLE_USER=user
-#ORACLE_PASSWORD=pass
+#  analytics:                   # PostgreSQL
+#    type: postgres
+#    jar: /path/to/postgresql.jar
+#    url: jdbc:postgresql://host:5432/db
+#    user: user
+#    password: pass
 #
-# Oracle (второй инстанс, имя SALES):
-#ORACLE_SALES_JDBC_JAR=/path/to/ojdbc8.jar
-#ORACLE_SALES_JDBC_URL=jdbc:oracle:thin:@host2:1521:SID
-#ORACLE_SALES_USER=user
-#ORACLE_SALES_PASSWORD=pass
-#
-# PostgreSQL (дефолтный):
-#POSTGRES_JDBC_JAR=/path/to/postgresql.jar
-#POSTGRES_JDBC_URL=jdbc:postgresql://host:5432/db
-#POSTGRES_USER=user
-#POSTGRES_PASSWORD=pass
-#
-# PostgreSQL (второй инстанс, имя ANALYTICS):
-#POSTGRES_ANALYTICS_JDBC_JAR=/path/to/postgresql.jar
-#POSTGRES_ANALYTICS_JDBC_URL=jdbc:postgresql://host2:5432/db
-#POSTGRES_ANALYTICS_USER=user
-#POSTGRES_ANALYTICS_PASSWORD=pass
-#
-# Kafka (дефолтный):
-#KAFKA_BOOTSTRAP_SERVERS=localhost:9092
-#
-# Kafka (второй кластер, имя PROD):
-#KAFKA_PROD_BOOTSTRAP_SERVERS=prod-host:9092
-#
-# Лимит сообщений на один consume:
-#KAFKA_CONSUME_LIMIT=100
-#
-# Режим записи (по умолчанию readonly):
-#MCP_MODE=readwrite
-#WRITE_SCHEMAS=SCHEMA1,SCHEMA2
-#POSTGRES_WRITE_SCHEMAS=public
-#
-# Адрес сервера (по умолчанию 127.0.0.1:8000):
-#MCP_HOST=127.0.0.1
-#MCP_PORT=8000
+#  prod:                        # второй Kafka-кластер
+#    type: kafka
+#    bootstrap_servers: prod-host:9092
+
+limits:
+  #default_row_limit: 100
+  #insert_batch_size: 1000
+  #max_write_rows: 10000
+  #plsql_max_out_rows: 100
+  #query_timeout: 30
+  #transaction_idle_timeout: 300
+  #kafka_consume_limit: 100
+
+settings:
+  #audit_enabled: true
+  #audit_log_path: mcp_audit.log
+  #log_enabled: false
+  #query_log_path: mcp_queries.log
+  #allow_unrestricted_sql: false
 EOF
-    chmod 600 "$ENV_FILE"
-    echo "Создан шаблон env-файла: $ENV_FILE"
+    chmod 600 "$CONFIG_FILE"
+    echo "Создан шаблон конфига: $CONFIG_FILE"
+    if [[ -f "$OLD_ENV_FILE" ]]; then
+        echo ""
+        echo "Найден старый env-файл: $OLD_ENV_FILE"
+        echo "Перенеси настройки из него в $CONFIG_FILE вручную (формат изменился)"
+        echo "и перезапусти: $0"
+    fi
     echo "Заполни его настройками источников и перезапусти: $0"
     exit 0
 fi

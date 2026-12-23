@@ -1,7 +1,10 @@
 import importlib
+import os
 import sys
 from unittest.mock import patch, MagicMock
 import pytest
+
+from tests.helpers import write_config, oracle_source, pg_source
 
 
 def _reload_for_plsql():
@@ -151,9 +154,13 @@ class TestExecuteSqlScript:
         with pytest.raises(ValueError, match="не в списке"):
             oracle_execute_sql_script("BEGIN NULL; END;", schema="BADSCHEMA")
 
-    def test_execute_without_schema_allowed_when_env_true(self, readwrite_env):
-        import os
-        os.environ["ALLOW_UNRESTRICTED_SQL"] = "true"
+    def test_execute_without_schema_allowed_when_unrestricted(self, readwrite_env, write_cfg):
+        write_cfg({
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "settings": {"allow_unrestricted_sql": True},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_for_plsql()
         from data_mcp.tools.oracle_plsql import oracle_execute_sql_script
 

@@ -8,9 +8,11 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.helpers import write_config, oracle_source
+
 
 def _reload_security():
-    """Перезагружает security модуль с новыми env vars."""
+    """Перезагружает security модуль с новым конфигом."""
     if "data_mcp.core.config" in sys.modules:
         importlib.reload(sys.modules["data_mcp.core.config"])
     if "data_mcp.core.security" in sys.modules:
@@ -84,9 +86,13 @@ class TestSanitizeParams:
 
 
 class TestAuditDecorator:
-    def test_audit_enabled_logs(self, readwrite_env):
-        os.environ["LOG_ENABLED"] = "true"
-        os.environ["AUDIT_ENABLED"] = "true"
+    def test_audit_enabled_logs(self, config_file):
+        write_config(config_file, {
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "settings": {"log_enabled": True, "audit_enabled": True},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_security()
         from data_mcp.core.security import audit_action, _audit_logger
 
@@ -101,14 +107,12 @@ class TestAuditDecorator:
             assert any("[START]" in c for c in calls)
             assert any("[OK]" in c for c in calls)
 
-    def test_audit_disabled_is_noop(self, env_cleanup):
-        os.environ["MCP_MODE"] = "readonly"
-        os.environ["LOG_ENABLED"] = "true"
-        os.environ["AUDIT_ENABLED"] = "false"
-        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
-        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
-        os.environ["ORACLE_USER"] = "u"
-        os.environ["ORACLE_PASSWORD"] = "p"
+    def test_audit_disabled_is_noop(self, config_file):
+        write_config(config_file, {
+            "mode": "readonly",
+            "settings": {"log_enabled": True, "audit_enabled": False},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_security()
         from data_mcp.core.security import audit_action
 
@@ -119,13 +123,13 @@ class TestAuditDecorator:
         result = dummy()
         assert result == "ok"
 
-    def test_logs_disabled_makes_audit_noop(self, env_cleanup):
-        """LOG_ENABLED=false (default) — аудит не пишется даже при AUDIT_ENABLED=true."""
-        os.environ["MCP_MODE"] = "readonly"
-        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
-        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
-        os.environ["ORACLE_USER"] = "u"
-        os.environ["ORACLE_PASSWORD"] = "p"
+    def test_logs_disabled_makes_audit_noop(self, config_file):
+        """log_enabled=false (default) — аудит не пишется даже при audit_enabled=true."""
+        write_config(config_file, {
+            "mode": "readonly",
+            "settings": {"audit_enabled": True},
+            "sources": {"oracle": oracle_source()},
+        })
         # Снимаем хендлеры от предыдущих тестов (logger — синглтон logging)
         stale = logging.getLogger("mcp_audit")
         for h in list(stale.handlers):
@@ -150,15 +154,14 @@ class TestAuditDecorator:
         ]
         assert not file_handlers
 
-    def test_audit_handler_not_created_when_logs_disabled(self, env_cleanup, tmp_path):
+    def test_audit_handler_not_created_when_logs_disabled(self, config_file, tmp_path):
         """При выключенных логах файл аудита не создаётся."""
         audit_path = tmp_path / "audit.log"
-        os.environ["MCP_MODE"] = "readonly"
-        os.environ["AUDIT_LOG_PATH"] = str(audit_path)
-        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
-        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
-        os.environ["ORACLE_USER"] = "u"
-        os.environ["ORACLE_PASSWORD"] = "p"
+        write_config(config_file, {
+            "mode": "readonly",
+            "settings": {"audit_log_path": str(audit_path)},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_security()
         assert not audit_path.exists()
 
@@ -174,8 +177,13 @@ class TestQueryTimeout:
 
         assert fast() == 42
 
-    def test_timeout_exceeded(self, readwrite_env):
-        os.environ["QUERY_TIMEOUT"] = "1"
+    def test_timeout_exceeded(self, readwrite_env, write_cfg):
+        write_cfg({
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "limits": {"query_timeout": 1},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_security()
         from data_mcp.core.security import query_timeout, QueryTimeoutError
 
@@ -187,8 +195,13 @@ class TestQueryTimeout:
         with pytest.raises(QueryTimeoutError):
             slow()
 
-    def test_timeout_worker_join_called(self, readwrite_env):
-        os.environ["QUERY_TIMEOUT"] = "1"
+    def test_timeout_worker_join_called(self, readwrite_env, write_cfg):
+        write_cfg({
+            "mode": "readwrite",
+            "write_schemas": ["TESTSCHEMA"],
+            "limits": {"query_timeout": 1},
+            "sources": {"oracle": oracle_source()},
+        })
         _reload_security()
         from data_mcp.core.security import query_timeout, QueryTimeoutError
 

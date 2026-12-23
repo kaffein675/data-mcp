@@ -12,6 +12,7 @@ dependencies = [
     "fastmcp",
     "jaydebeapi",
     "kafka-python-ng",
+    "pyyaml",
 ]
 
 [project.optional-dependencies]

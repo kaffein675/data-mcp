@@ -292,9 +292,15 @@ class TestKafkaClientSingleton:
 class TestKafkaMultiCluster:
     """Несколько Kafka-кластеров: клиенты по имени источника."""
 
-    def test_separate_consumers_per_cluster(self, kafka_env):
-        import os
-        os.environ["KAFKA_PROD_BOOTSTRAP_SERVERS"] = "prod:9092"
+    def test_separate_consumers_per_cluster(self, config_file):
+        from tests.helpers import write_config
+        write_config(config_file, {
+            "mode": "readonly",
+            "sources": {
+                "kafka": {"type": "kafka", "bootstrap_servers": "localhost:9092"},
+                "prod": {"type": "kafka", "bootstrap_servers": "prod:9092"},
+            },
+        })
         _reload_for_kafka()
         import data_mcp.core.kafka_client as kc
 
@@ -312,14 +318,26 @@ class TestKafkaMultiCluster:
             assert "localhost:9092" in servers
             assert "prod:9092" in servers
 
-    def test_multiple_clusters_without_source_raises(self, env_cleanup):
-        import os
-        os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "a:9092"
-        os.environ["KAFKA_PROD_BOOTSTRAP_SERVERS"] = "b:9092"
+    def test_multiple_clusters_without_source_raises(self, config_file):
+        from tests.helpers import write_config
+        write_config(config_file, {
+            "mode": "readonly",
+            "sources": {
+                "a": {"type": "kafka", "bootstrap_servers": "a:9092"},
+                "b": {"type": "kafka", "bootstrap_servers": "b:9092"},
+            },
+        })
         _reload_for_kafka()
         import data_mcp.core.kafka_client as kc
 
         with pytest.raises(RuntimeError, match="source"):
+            kc.get_consumer()
+
+    def test_no_kafka_source_raises(self, config_file):
+        _reload_for_kafka()
+        import data_mcp.core.kafka_client as kc
+
+        with pytest.raises(RuntimeError, match="Kafka"):
             kc.get_consumer()
 
     def test_named_source_unknown_raises(self, kafka_env):

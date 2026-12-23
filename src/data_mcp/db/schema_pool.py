@@ -1,7 +1,8 @@
 """
 Пулы схем для записи.
 Определяют, в какие схемы разрешено выполнять DML-операции.
-Отдельный пул для Oracle (WRITE_SCHEMAS) и PostgreSQL (POSTGRES_WRITE_SCHEMAS).
+Отдельный пул для Oracle (write_schemas) и PostgreSQL (postgres_write_schemas)
+в YAML-конфиге.
 """
 from data_mcp.core.config import mcp_mode, WRITE_SCHEMAS, POSTGRES_WRITE_SCHEMAS
 
@@ -12,12 +13,12 @@ def format_write_schemas() -> str:
         return (
             "Сервер работает в режиме **readonly**. "
             "Запись в схемы не разрешена.\n\n"
-            "Для включения записи установите `MCP_MODE=readwrite` "
-            "и задайте `WRITE_SCHEMAS`."
+            "Для включения записи установите `mode: readwrite` "
+            "и задайте `write_schemas` в конфиге."
         )
 
     if not WRITE_SCHEMAS:
-        return "Режим readwrite активен, но WRITE_SCHEMAS не задан."
+        return "Режим readwrite активен, но write_schemas не задан в конфиге."
 
     lines = ["# Схемы, доступные для записи\n"]
     for schema in sorted(WRITE_SCHEMAS):
@@ -34,7 +35,7 @@ def validate_write_schema(schema: str) -> None:
     if not mcp_mode.can_write:
         raise ValueError(
             "Сервер в режиме readonly. Запись не разрешена. "
-            "Установите MCP_MODE=readwrite."
+            "Установите mode: readwrite в конфиге."
         )
     if schema.upper() not in WRITE_SCHEMAS:
         allowed = ", ".join(sorted(WRITE_SCHEMAS))
@@ -53,12 +54,15 @@ def format_pg_write_schemas() -> str:
         return (
             "Сервер работает в режиме **readonly**. "
             "Запись в схемы не разрешена.\n\n"
-            "Для включения записи установите `MCP_MODE=readwrite` "
-            "и задайте `POSTGRES_WRITE_SCHEMAS`."
+            "Для включения записи установите `mode: readwrite` "
+            "и задайте `postgres_write_schemas` в конфиге."
         )
 
     if not POSTGRES_WRITE_SCHEMAS:
-        return "Режим readwrite активен, но POSTGRES_WRITE_SCHEMAS не задан."
+        return (
+            "Режим readwrite активен, но postgres_write_schemas "
+            "не задан в конфиге."
+        )
 
     lines = ["# Схемы PostgreSQL, доступные для записи\n"]
     for schema in sorted(POSTGRES_WRITE_SCHEMAS):
@@ -76,7 +80,7 @@ def validate_pg_write_schema(schema: str) -> None:
     if not mcp_mode.can_write:
         raise ValueError(
             "Сервер в режиме readonly. Запись не разрешена. "
-            "Установите MCP_MODE=readwrite."
+            "Установите mode: readwrite в конфиге."
         )
     if schema not in POSTGRES_WRITE_SCHEMAS:
         allowed = ", ".join(sorted(POSTGRES_WRITE_SCHEMAS))
