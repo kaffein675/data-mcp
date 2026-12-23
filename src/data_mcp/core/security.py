@@ -9,7 +9,7 @@ import traceback
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
-from data_mcp.core.config import QUERY_TIMEOUT, AUDIT_ENABLED, AUDIT_LOG_PATH
+from data_mcp.core.config import QUERY_TIMEOUT, AUDIT_ENABLED, AUDIT_LOG_PATH, LOG_ENABLED
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,8 @@ _audit_logger = logging.getLogger("mcp_audit")
 _audit_logger.setLevel(logging.INFO)
 _audit_logger.propagate = False
 
-if not _audit_logger.handlers:
+# Файл аудита создаётся только если логи включены (LOG_ENABLED) и аудит не выключен.
+if LOG_ENABLED and AUDIT_ENABLED and not _audit_logger.handlers:
     _audit_handler = logging.FileHandler(AUDIT_LOG_PATH, encoding="utf-8")
     _audit_handler.setFormatter(
         logging.Formatter("%(asctime)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
@@ -64,9 +65,9 @@ def audit_action(func: Callable) -> Callable:
     """
     Декоратор: логирует вызов DML/PLSQL-операции.
     Логирует: функцию, аргументы (без паролей), результат или ошибку.
-    Пустой no-op если AUDIT_ENABLED=False.
+    Пустой no-op если LOG_ENABLED=False или AUDIT_ENABLED=False.
     """
-    if not AUDIT_ENABLED:
+    if not (LOG_ENABLED and AUDIT_ENABLED):
         return func
 
     @functools.wraps(func)

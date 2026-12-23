@@ -1,4 +1,5 @@
 import importlib
+import logging
 import os
 import sys
 import threading
@@ -84,6 +85,7 @@ class TestSanitizeParams:
 
 class TestAuditDecorator:
     def test_audit_enabled_logs(self, readwrite_env):
+        os.environ["LOG_ENABLED"] = "true"
         os.environ["AUDIT_ENABLED"] = "true"
         _reload_security()
         from data_mcp.core.security import audit_action, _audit_logger
@@ -101,6 +103,7 @@ class TestAuditDecorator:
 
     def test_audit_disabled_is_noop(self, env_cleanup):
         os.environ["MCP_MODE"] = "readonly"
+        os.environ["LOG_ENABLED"] = "true"
         os.environ["AUDIT_ENABLED"] = "false"
         os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
         os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
@@ -115,6 +118,41 @@ class TestAuditDecorator:
 
         result = dummy()
         assert result == "ok"
+
+    def test_logs_disabled_makes_audit_noop(self, env_cleanup):
+        """LOG_ENABLED=false (default) — аудит не пишется даже при AUDIT_ENABLED=true."""
+        os.environ["MCP_MODE"] = "readonly"
+        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
+        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
+        os.environ["ORACLE_USER"] = "u"
+        os.environ["ORACLE_PASSWORD"] = "p"
+        _reload_security()
+        from data_mcp.core.security import audit_action, _audit_logger
+
+        @audit_action
+        def dummy():
+            return "ok"
+
+        # Декоратор должен вернуть исходную функцию (no-op).
+        assert audit_action(dummy) is dummy
+        # И не должно быть файловых хендлеров аудита.
+        file_handlers = [
+            h for h in _audit_logger.handlers
+            if isinstance(h, logging.FileHandler)
+        ]
+        assert not file_handlers
+
+    def test_audit_handler_not_created_when_logs_disabled(self, env_cleanup, tmp_path):
+        """При выключенных логах файл аудита не создаётся."""
+        audit_path = tmp_path / "audit.log"
+        os.environ["MCP_MODE"] = "readonly"
+        os.environ["AUDIT_LOG_PATH"] = str(audit_path)
+        os.environ["ORACLE_JDBC_JAR"] = "/fake.jar"
+        os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
+        os.environ["ORACLE_USER"] = "u"
+        os.environ["ORACLE_PASSWORD"] = "p"
+        _reload_security()
+        assert not audit_path.exists()
 
 
 class TestQueryTimeout:

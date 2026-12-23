@@ -14,7 +14,7 @@ def env_cleanup():
         "DEFAULT_ROW_LIMIT", "INSERT_BATCH_SIZE", "MAX_WRITE_ROWS",
         "PLSQL_MAX_OUT_ROWS", "QUERY_TIMEOUT", "TRANSACTION_IDLE_TIMEOUT",
         "AUDIT_ENABLED", "AUDIT_LOG_PATH", "QUERY_LOG_PATH",
-        "ALLOW_UNRESTRICTED_SQL",
+        "ALLOW_UNRESTRICTED_SQL", "LOG_ENABLED",
     ]
     saved = {k: os.environ.get(k) for k in test_keys if k in os.environ}
     for k in test_keys:

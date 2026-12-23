@@ -99,3 +99,35 @@ class TestValidateConfig:
         _reload_config()
         from data_mcp.core.config import validate_config
         validate_config()
+
+
+class TestLogging:
+    def test_logs_disabled_by_default(self, readonly_env):
+        _reload_config()
+        from data_mcp.core.config import LOG_ENABLED
+        assert LOG_ENABLED is False
+
+    def test_setup_logging_noop_when_disabled(self, readonly_env, tmp_path, monkeypatch):
+        """При LOG_ENABLED=false файл логов не создаётся."""
+        _reload_config()
+        import data_mcp.core.config as config
+        log_path = tmp_path / "queries.log"
+        monkeypatch.setattr(config, "QUERY_LOG_PATH", str(log_path))
+        config.setup_logging()
+        assert not log_path.exists()
+
+    def test_setup_logging_creates_file_when_enabled(self, readonly_env, tmp_path, monkeypatch):
+        os.environ["LOG_ENABLED"] = "true"
+        _reload_config()
+        import data_mcp.core.config as config
+        log_path = tmp_path / "queries.log"
+        monkeypatch.setattr(config, "QUERY_LOG_PATH", str(log_path))
+        config.setup_logging()
+        assert log_path.exists()
+
+    def test_setup_logging_accepts_true_variants(self, readonly_env):
+        for value in ("true", "1", "yes", "TRUE", "Yes"):
+            os.environ["LOG_ENABLED"] = value
+            _reload_config()
+            from data_mcp.core.config import LOG_ENABLED
+            assert LOG_ENABLED is True, f"LOG_ENABLED={value!r} should enable logging"

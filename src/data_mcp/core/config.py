@@ -47,6 +47,7 @@ QUERY_TIMEOUT = int(os.environ.get("QUERY_TIMEOUT", "30"))
 TRANSACTION_IDLE_TIMEOUT = int(os.environ.get("TRANSACTION_IDLE_TIMEOUT", "300"))
 AUDIT_ENABLED = os.environ.get("AUDIT_ENABLED", "true").lower() in ("true", "1", "yes")
 ALLOW_UNRESTRICTED_SQL = os.environ.get("ALLOW_UNRESTRICTED_SQL", "false").lower() in ("true", "1", "yes")
+LOG_ENABLED = os.environ.get("LOG_ENABLED", "false").lower() in ("true", "1", "yes")
 AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "mcp_audit.log")
 QUERY_LOG_PATH = os.environ.get("QUERY_LOG_PATH", "mcp_queries.log")
 
@@ -101,7 +102,12 @@ def validate_config():
 
 
 def setup_logging():
-    """Настраивает файловое логирование запросов."""
+    """
+    Настраивает файловое логирование запросов.
+    Если LOG_ENABLED=false (по умолчанию) — no-op, логи не пишутся.
+    """
+    if not LOG_ENABLED:
+        return
     logger = logging.getLogger("data_mcp")
     logger.setLevel(logging.INFO)
     handler = logging.FileHandler(QUERY_LOG_PATH, encoding="utf-8")
