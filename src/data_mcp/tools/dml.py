@@ -7,22 +7,22 @@ import logging
 from contextlib import contextmanager
 from typing import Any, Dict, List, Tuple
 
-from jdbc_oracle_mcp.core.app import mcp
-from jdbc_oracle_mcp.core.config import (
+from data_mcp.core.app import mcp
+from data_mcp.core.config import (
     register_write_tool,
     INSERT_BATCH_SIZE,
     MAX_WRITE_ROWS,
 )
-from jdbc_oracle_mcp.db.connection import get_connection
-from jdbc_oracle_mcp.core.utils import table_exists, get_columns
-from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
-from jdbc_oracle_mcp.core.security import (
+from data_mcp.db.connection import get_connection
+from data_mcp.core.utils import table_exists, get_columns
+from data_mcp.db.schema_pool import validate_write_schema
+from data_mcp.core.security import (
     validate_identifier,
     audit_action,
     query_timeout,
     dry_run_result,
 )
-from jdbc_oracle_mcp.db.transaction import (
+from data_mcp.db.transaction import (
     get_active_connection,
     get_active_schema,
     _clear_transaction,

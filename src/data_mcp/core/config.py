@@ -1,5 +1,5 @@
 """
-Конфигурация MCP-сервера для Oracle JDBC.
+Конфигурация MCP-сервера для подключения к источникам данных.
 Поддержка режимов: readonly (default), readwrite.
 """
 import os
@@ -89,7 +89,7 @@ def validate_config():
         )
         sys.exit(1)
 
-    logger = logging.getLogger("jdbc_oracle_mcp")
+    logger = logging.getLogger("data_mcp")
     logger.info(
         "Config loaded | mode=%s | write_schemas=%s | user=%s | url=%s | jar=%s",
         mcp_mode,
@@ -102,7 +102,7 @@ def validate_config():
 
 def setup_logging():
     """Настраивает файловое логирование запросов."""
-    logger = logging.getLogger("jdbc_oracle_mcp")
+    logger = logging.getLogger("data_mcp")
     logger.setLevel(logging.INFO)
     handler = logging.FileHandler(QUERY_LOG_PATH, encoding="utf-8")
     handler.setFormatter(logging.Formatter(

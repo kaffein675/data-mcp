@@ -3,7 +3,7 @@
 """
 import re
 
-from jdbc_oracle_mcp.core.config import DEFAULT_ROW_LIMIT
+from data_mcp.core.config import DEFAULT_ROW_LIMIT
 
 
 def format_table(columns: list, rows: list) -> str:

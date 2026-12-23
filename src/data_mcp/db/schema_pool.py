@@ -2,7 +2,7 @@
 Пул схем для записи.
 Определяет, в какие схемы разрешено выполнять DML-операции.
 """
-from jdbc_oracle_mcp.core.config import mcp_mode, WRITE_SCHEMAS
+from data_mcp.core.config import mcp_mode, WRITE_SCHEMAS
 
 
 def format_write_schemas() -> str:

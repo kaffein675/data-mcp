@@ -1,4 +1,4 @@
 """MCP-приложение."""
 from fastmcp import FastMCP
 
-mcp = FastMCP("Oracle 10g MCP")
+mcp = FastMCP("Data MCP")

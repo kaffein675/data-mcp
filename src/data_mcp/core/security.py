@@ -9,7 +9,7 @@ import traceback
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
-from jdbc_oracle_mcp.core.config import QUERY_TIMEOUT, AUDIT_ENABLED, AUDIT_LOG_PATH
+from data_mcp.core.config import QUERY_TIMEOUT, AUDIT_ENABLED, AUDIT_LOG_PATH
 
 logger = logging.getLogger(__name__)
 

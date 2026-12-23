@@ -4,12 +4,12 @@ PL/SQL инструменты для Oracle: пакеты, процедуры, �
 import logging
 from typing import Any, Dict, List, Optional
 
-from jdbc_oracle_mcp.core.app import mcp
-from jdbc_oracle_mcp.core.config import register_write_tool
-from jdbc_oracle_mcp.db.connection import get_connection
-from jdbc_oracle_mcp.core.utils import format_table
-from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
-from jdbc_oracle_mcp.core.security import (
+from data_mcp.core.app import mcp
+from data_mcp.core.config import register_write_tool
+from data_mcp.db.connection import get_connection
+from data_mcp.core.utils import format_table
+from data_mcp.db.schema_pool import validate_write_schema
+from data_mcp.core.security import (
     validate_identifier,
     audit_action,
     query_timeout,
@@ -455,7 +455,7 @@ def execute_sql_script(
     if schema:
         validate_write_schema(schema)
     else:
-        from jdbc_oracle_mcp.core.config import ALLOW_UNRESTRICTED_SQL
+        from data_mcp.core.config import ALLOW_UNRESTRICTED_SQL
         if not ALLOW_UNRESTRICTED_SQL:
             raise ValueError(
                 "Параметр schema обязателен для execute_sql_script. "

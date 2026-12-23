@@ -6,21 +6,21 @@ import pytest
 
 def _reload_config():
     """Перезагружает config и зависимости с учётом текущих env vars."""
-    if "jdbc_oracle_mcp.core.config" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.core.config"])
-    if "jdbc_oracle_mcp.db.schema_pool" in sys.modules:
-        importlib.reload(sys.modules["jdbc_oracle_mcp.db.schema_pool"])
+    if "data_mcp.core.config" in sys.modules:
+        importlib.reload(sys.modules["data_mcp.core.config"])
+    if "data_mcp.db.schema_pool" in sys.modules:
+        importlib.reload(sys.modules["data_mcp.db.schema_pool"])
 
 
 class TestMcpModeParsing:
     def test_default_mode_is_readonly(self, readonly_env):
-        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
+        from data_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readonly
         assert not mcp_mode.can_write
 
     def test_readwrite_mode_parsed(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
+        from data_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readwrite
         assert mcp_mode.can_write
 
@@ -43,32 +43,32 @@ class TestMcpModeParsing:
         os.environ["ORACLE_PASSWORD"] = "p"
 
         _reload_config()
-        from jdbc_oracle_mcp.core.config import mcp_mode, McpMode
+        from data_mcp.core.config import mcp_mode, McpMode
         assert mcp_mode == McpMode.readonly
 
 
 class TestWriteSchemas:
     def test_write_schemas_parsed(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.core.config import WRITE_SCHEMAS
+        from data_mcp.core.config import WRITE_SCHEMAS
         assert "TESTSCHEMA" in WRITE_SCHEMAS
         assert "OTHERSCHEMA" in WRITE_SCHEMAS
 
     def test_validate_write_schema_ok(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        from data_mcp.db.schema_pool import validate_write_schema
         validate_write_schema("TESTSCHEMA")
         validate_write_schema("testschema")
 
     def test_validate_write_schema_rejects_bad(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        from data_mcp.db.schema_pool import validate_write_schema
         with pytest.raises(ValueError):
             validate_write_schema("BADSCHEMA")
 
     def test_validate_write_schema_blocks_readonly(self, readonly_env):
         _reload_config()
-        from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
+        from data_mcp.db.schema_pool import validate_write_schema
         with pytest.raises(ValueError, match="readonly"):
             validate_write_schema("ANYSCHEMA")
 
@@ -79,7 +79,7 @@ class TestValidateConfig:
         # URL, USER, PASSWORD missing
         with pytest.raises(SystemExit):
             _reload_config()
-            from jdbc_oracle_mcp.core.config import validate_config
+            from data_mcp.core.config import validate_config
             validate_config()
 
     def test_readwrite_without_schemas_exits(self, env_cleanup):
@@ -92,10 +92,10 @@ class TestValidateConfig:
 
         with pytest.raises(SystemExit):
             _reload_config()
-            from jdbc_oracle_mcp.core.config import validate_config
+            from data_mcp.core.config import validate_config
             validate_config()
 
     def test_valid_config_passes(self, readwrite_env):
         _reload_config()
-        from jdbc_oracle_mcp.core.config import validate_config
+        from data_mcp.core.config import validate_config
         validate_config()

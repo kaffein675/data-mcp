@@ -4,7 +4,7 @@ JDBC-соединение с Oracle.
 """
 import jaydebeapi
 
-from jdbc_oracle_mcp.core.config import JDBC_JAR, JDBC_URL, USER, PASSWORD
+from data_mcp.core.config import JDBC_JAR, JDBC_URL, USER, PASSWORD
 
 
 def get_connection(autocommit: bool = True) -> jaydebeapi.Connection:

@@ -8,11 +8,11 @@ from typing import Optional
 
 import jaydebeapi
 
-from jdbc_oracle_mcp.core.app import mcp
-from jdbc_oracle_mcp.core.config import register_write_tool, TRANSACTION_IDLE_TIMEOUT
-from jdbc_oracle_mcp.db.connection import get_connection
-from jdbc_oracle_mcp.db.schema_pool import validate_write_schema
-from jdbc_oracle_mcp.core.security import validate_identifier
+from data_mcp.core.app import mcp
+from data_mcp.core.config import register_write_tool, TRANSACTION_IDLE_TIMEOUT
+from data_mcp.db.connection import get_connection
+from data_mcp.db.schema_pool import validate_write_schema
+from data_mcp.core.security import validate_identifier
 
 logger = logging.getLogger(__name__)
 
