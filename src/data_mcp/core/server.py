@@ -9,6 +9,14 @@ JDBC driver должен быть размещён пользователем и
 """
 import socket
 import sys
+import warnings
+
+# jaydebeapi/jpype шумят deprecation-предупреждениями при импорте и первом
+# подключении — в лог launchd это спам. JPypeDeprecationWarning наследуется
+# от FutureWarning, поэтому фильтруем по тексту сообщения, а не по классу.
+warnings.filterwarnings("ignore", message=r"jpype\..*deprecated.*")
+warnings.filterwarnings("ignore", message=r".*invalid escape sequence.*",
+                        category=SyntaxWarning)
 
 from data_mcp.core.config import validate_config, setup_logging, MCP_HOST, MCP_PORT
 from data_mcp.core.app import mcp
@@ -81,7 +89,17 @@ def main():
         f"(режим={mcp_mode_name()}, источники={', '.join(sorted(SOURCES)) or 'нет'})",
         file=sys.stderr,
     )
-    mcp.run(transport="http", host=MCP_HOST, port=MCP_PORT, sockets=[sock])
+    # access_log выключен: MCP-клиенты постоянно держат сессии, и каждый
+    # keepalive-запрос забивал бы лог launchd; баннер тоже не нужен —
+    # свой баннер старта печатается выше.
+    mcp.run(
+        transport="http",
+        host=MCP_HOST,
+        port=MCP_PORT,
+        sockets=[sock],
+        show_banner=False,
+        uvicorn_config={"access_log": False},
+    )
 
 
 def mcp_mode_name() -> str:
