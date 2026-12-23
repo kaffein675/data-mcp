@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist>
+<plist>
+<dict>
+    <key>Label</key>
+    <string>com.anullspace.data-mcp</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__REPO_DIR__/.venv/bin/data-mcp</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__REPO_DIR__</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>DATA_MCP_ENV</key>
+        <string>__HOME__/.config/data-mcp/data-mcp.env</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/data-mcp.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/data-mcp.err.log</string>
+</dict>
+</plist>
