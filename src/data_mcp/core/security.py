@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_$#]{0,29}$")
 
+# Правила идентификаторов PostgreSQL: 1-63 символа,
+# буквы/цифры/подчёркивание, не начинается с цифры.
+_PG_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+
 
 def validate_identifier(name: str, label: str = "Имя") -> None:
     """Проверяет, что имя соответствует правилам Oracle."""
@@ -25,6 +29,27 @@ def validate_identifier(name: str, label: str = "Имя") -> None:
             f"Недопустимый идентификатор '{name}'. "
             f"{label} должен содержать 1-30 символов, начинаться с буквы."
         )
+
+
+def validate_pg_identifier(name: str, label: str = "Имя") -> None:
+    """Проверяет, что имя соответствует правилам PostgreSQL."""
+    if not _PG_IDENTIFIER_RE.match(name):
+        raise ValueError(
+            f"Недопустимый идентификатор '{name}'. "
+            f"{label} должен содержать 1-63 символа "
+            f"(буквы, цифры, подчёркивание), начинаться с буквы или подчёркивания."
+        )
+
+
+# ==================== ОПАСНЫЕ SQL-ОПЕРАЦИИ ====================
+
+# Используется read-only инструментами (Oracle и PostgreSQL)
+# для блокировки DML/DDL внутри "SELECT"-запросов.
+DANGEROUS_SQL_RE = re.compile(
+    r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|'
+    r'MERGE|REVOKE|RENAME|COPY)\b|EXECUTE\s+IMMEDIATE',
+    re.IGNORECASE,
+)
 
 
 # ==================== АУДИТ ====================

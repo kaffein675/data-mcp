@@ -1,8 +1,7 @@
 """
-Read-only инструменты: схема, описание таблиц, выполнение запросов.
+Read-only инструменты Oracle: схема, описание таблиц, выполнение запросов.
 """
 import logging
-import re
 from typing import Optional
 
 from data_mcp.core.app import mcp
@@ -10,18 +9,13 @@ from data_mcp.core.config import DEFAULT_ROW_LIMIT
 from data_mcp.db.connection import get_connection
 from data_mcp.core.utils import format_table, apply_row_limit
 from data_mcp.db.schema_pool import format_write_schemas
+from data_mcp.core.security import DANGEROUS_SQL_RE
 
 logger = logging.getLogger(__name__)
 
-_DANGEROUS_RE = re.compile(
-    r'\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|'
-    r'MERGE|REVOKE|RENAME)\b|EXECUTE\s+IMMEDIATE',
-    re.IGNORECASE,
-)
-
 
 @mcp.tool()
-def get_schema_info() -> str:
+def oracle_get_schema_info() -> str:
     """
     Возвращает список доступных схем и таблиц в базе данных.
     Вызывай этот инструмент в начале работы, чтобы понять структуру БД.
@@ -53,14 +47,14 @@ def get_schema_info() -> str:
 
         return result
     except Exception as e:
-        logger.error(f"get_schema_info error: {e}")
+        logger.error(f"oracle_get_schema_info error: {e}")
         return f"Ошибка: {e}"
     finally:
         conn.close()
 
 
 @mcp.tool()
-def describe_table(schema: str, table_name: str) -> str:
+def oracle_describe_table(schema: str, table_name: str) -> str:
     """
     Возвращает структуру таблицы: имена колонок, типы данных и nullable.
 
@@ -100,14 +94,14 @@ def describe_table(schema: str, table_name: str) -> str:
 
         return result
     except Exception as e:
-        logger.error(f"describe_table error: {e}")
+        logger.error(f"oracle_describe_table error: {e}")
         return f"Ошибка: {e}"
     finally:
         conn.close()
 
 
 @mcp.tool()
-def execute_query(query: str, row_limit: Optional[int] = None) -> str:
+def oracle_execute_query(query: str, row_limit: Optional[int] = None) -> str:
     """
     Выполняет SELECT-запрос к Oracle 10g XE и возвращает результат.
 
@@ -130,7 +124,7 @@ def execute_query(query: str, row_limit: Optional[int] = None) -> str:
     if ";" in query:
         return "Множественные операторы (;) запрещены."
     
-    if _DANGEROUS_RE.search(query):
+    if DANGEROUS_SQL_RE.search(query):
         return "Запрос содержит запрещённые операции."
 
     limit = row_limit or DEFAULT_ROW_LIMIT
@@ -173,7 +167,7 @@ def execute_query(query: str, row_limit: Optional[int] = None) -> str:
 
 
 @mcp.tool()
-def get_write_schemas() -> str:
+def oracle_get_write_schemas() -> str:
     """
     Возвращает список схем, доступных для записи.
     Доступен в обоих режимах (readonly/readwrite).

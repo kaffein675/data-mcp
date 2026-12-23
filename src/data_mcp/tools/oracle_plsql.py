@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 # ==================== ИНСТРУМЕНТЫ ====================
 
 @mcp.tool()
-def get_packages(schema: Optional[str] = None) -> str:
+def oracle_get_packages(schema: Optional[str] = None) -> str:
     """
     Возвращает список PL/SQL пакетов в указанной схеме (или всех доступных).
 
@@ -67,14 +67,14 @@ def get_packages(schema: Optional[str] = None) -> str:
 
         return result
     except Exception as e:
-        logger.error(f"get_packages error: {e}")
+        logger.error(f"oracle_get_packages error: {e}")
         return f"Ошибка: {e}"
     finally:
         conn.close()
 
 
 @mcp.tool()
-def get_package_info(schema: str, package: str) -> str:
+def oracle_get_package_info(schema: str, package: str) -> str:
     """
     Возвращает информацию о PL/SQL пакете: процедуры, функции и их параметры.
 
@@ -144,7 +144,7 @@ def get_package_info(schema: str, package: str) -> str:
         return result
 
     except Exception as e:
-        logger.error(f"get_package_info error: {e}")
+        logger.error(f"oracle_get_package_info error: {e}")
         return f"Ошибка: {e}"
     finally:
         conn.close()
@@ -153,7 +153,7 @@ def get_package_info(schema: str, package: str) -> str:
 @register_write_tool(mcp)
 @audit_action
 @query_timeout
-def execute_package(
+def oracle_execute_package(
     schema: str,
     package: str,
     procedure: str,
@@ -269,12 +269,12 @@ def execute_package(
                 else:
                     result += f"`{line}`\n"
 
-        logger.info(f"execute_package: {schema}.{package}.{procedure}")
+        logger.info(f"oracle_execute_package: {schema}.{package}.{procedure}")
         return result
 
     except Exception as e:
         conn.rollback()
-        logger.error(f"execute_package error: {e}")
+        logger.error(f"oracle_execute_package error: {e}")
         raise RuntimeError(f"Ошибка выполнения процедуры: {e}")
     finally:
         conn.close()
@@ -352,7 +352,7 @@ def _fetch_dbms_output(curs) -> List[str]:
 
 
 @mcp.tool()
-def execute_function(schema: str, package: str, function: str, params: Optional[Dict[str, Any]] = None) -> str:
+def oracle_execute_function(schema: str, package: str, function: str, params: Optional[Dict[str, Any]] = None) -> str:
     """
     Выполняет функцию PL/SQL пакета и возвращает результат.
 
@@ -413,11 +413,11 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
 
         value = row[0] if row else None
         result = f"Функция {schema.upper()}.{package.upper()}.{function.upper()} вернула: **{value}**"
-        logger.info(f"execute_function: {schema}.{package}.{function} -> {value}")
+        logger.info(f"oracle_execute_function: {schema}.{package}.{function} -> {value}")
         return result
 
     except Exception as e:
-        logger.error(f"execute_function error: {e}")
+        logger.error(f"oracle_execute_function error: {e}")
         return f"Ошибка: {e}"
     finally:
         conn.close()
@@ -426,7 +426,7 @@ def execute_function(schema: str, package: str, function: str, params: Optional[
 @register_write_tool(mcp)
 @audit_action
 @query_timeout
-def execute_sql_script(
+def oracle_execute_sql_script(
     sql: str,
     schema: Optional[str] = None,
     dry_run: bool = False,
@@ -458,7 +458,7 @@ def execute_sql_script(
         from data_mcp.core.config import ALLOW_UNRESTRICTED_SQL
         if not ALLOW_UNRESTRICTED_SQL:
             raise ValueError(
-                "Параметр schema обязателен для execute_sql_script. "
+                "Параметр schema обязателен для oracle_execute_sql_script. "
                 "Установите ALLOW_UNRESTRICTED_SQL=true для обхода."
             )
 
@@ -484,12 +484,12 @@ def execute_sql_script(
             for line in out_lines:
                 result += f"`{line}`\n"
 
-        logger.info(f"execute_sql_script executed, rowcount={rowcount}")
+        logger.info(f"oracle_execute_sql_script executed, rowcount={rowcount}")
         return result
 
     except Exception as e:
         conn.rollback()
-        logger.error(f"execute_sql_script error: {e}")
+        logger.error(f"oracle_execute_sql_script error: {e}")
         raise RuntimeError(f"Ошибка выполнения PL/SQL: {e}")
     finally:
         conn.close()

@@ -51,6 +51,13 @@ LOG_ENABLED = os.environ.get("LOG_ENABLED", "false").lower() in ("true", "1", "y
 AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "mcp_audit.log")
 QUERY_LOG_PATH = os.environ.get("QUERY_LOG_PATH", "mcp_queries.log")
 
+# ==================== PostgreSQL ====================
+
+PG_JDBC_JAR = os.environ.get("POSTGRES_JDBC_JAR")
+PG_JDBC_URL = os.environ.get("POSTGRES_JDBC_URL")
+PG_USER = os.environ.get("POSTGRES_USER")
+PG_PASSWORD = os.environ.get("POSTGRES_PASSWORD")
+
 # ==================== Режим ====================
 
 mcp_mode = _parse_mode()
@@ -63,8 +70,9 @@ WRITE_SCHEMAS: frozenset = frozenset(
 )
 
 _raw_pg_schemas = os.environ.get("POSTGRES_WRITE_SCHEMAS", "").strip()
+# PostgreSQL-схемы чувствительны к регистру — не приводим к верхнему регистру.
 POSTGRES_WRITE_SCHEMAS: frozenset = frozenset(
-    s.upper() for s in _raw_pg_schemas.split(",") if s.upper()
+    s.strip() for s in _raw_pg_schemas.split(",") if s.strip()
 )
 
 

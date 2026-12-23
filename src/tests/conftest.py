@@ -51,6 +51,27 @@ def readwrite_env(env_cleanup):
 
 
 @pytest.fixture
+def pg_env(env_cleanup):
+    """Окружение: PostgreSQL настроен, readonly режим."""
+    os.environ["MCP_MODE"] = "readonly"
+    os.environ["POSTGRES_JDBC_JAR"] = "/fake/postgresql.jar"
+    os.environ["POSTGRES_JDBC_URL"] = "jdbc:postgresql://localhost:5432/testdb"
+    os.environ["POSTGRES_USER"] = "pg_user"
+    os.environ["POSTGRES_PASSWORD"] = "pg_pass"
+
+
+@pytest.fixture
+def pg_readwrite_env(env_cleanup):
+    """Окружение: PostgreSQL + readwrite режим, POSTGRES_WRITE_SCHEMAS заданы."""
+    os.environ["MCP_MODE"] = "readwrite"
+    os.environ["POSTGRES_WRITE_SCHEMAS"] = "public,analytics"
+    os.environ["POSTGRES_JDBC_JAR"] = "/fake/postgresql.jar"
+    os.environ["POSTGRES_JDBC_URL"] = "jdbc:postgresql://localhost:5432/testdb"
+    os.environ["POSTGRES_USER"] = "pg_user"
+    os.environ["POSTGRES_PASSWORD"] = "pg_pass"
+
+
+@pytest.fixture
 def mock_jdbc_conn():
     """Mock jaydebeapi.Connection."""
     conn = MagicMock()
@@ -74,8 +95,9 @@ def clear_transaction_state():
     """Сбрасывает состояние транзакции после каждого теста."""
     yield
     try:
-        from data_mcp.db.transaction import _clear_transaction
-        _clear_transaction()
+        from data_mcp.db.transaction import clear_transaction
+        clear_transaction("oracle")
+        clear_transaction("postgres")
     except Exception:
         pass
 

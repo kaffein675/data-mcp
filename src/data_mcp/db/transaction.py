@@ -1,161 +1,143 @@
 """
-Управление транзакциями: begin, commit, rollback.
-Поддерживает группировку DML-операций в одну транзакцию.
+Универсальное состояние транзакций по источникам данных.
+Состояние хранится отдельно для каждого источника ("oracle", "postgres").
+MCP-инструменты begin/commit/rollback живут в модулях tools/ соответствующих источников.
 """
 import logging
 import time
-from typing import Optional
+from typing import Callable, Dict, Optional
 
-import jaydebeapi
-
-from data_mcp.core.app import mcp
-from data_mcp.core.config import register_write_tool, TRANSACTION_IDLE_TIMEOUT
-from data_mcp.db.connection import get_connection
-from data_mcp.db.schema_pool import validate_write_schema
-from data_mcp.core.security import validate_identifier
+from data_mcp.core.config import TRANSACTION_IDLE_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
-# Module-level состояние транзакции
-_active_txn: Optional[jaydebeapi.Connection] = None
-_active_txn_schema: Optional[str] = None
-_txn_started_at: Optional[float] = None
+
+class _TxnState:
+    """Состояние активной транзакции одного источника."""
+
+    __slots__ = ("conn", "schema", "started_at")
+
+    def __init__(self, conn, schema: str, started_at: float):
+        self.conn = conn
+        self.schema = schema
+        self.started_at = started_at
 
 
-def get_active_connection() -> Optional[jaydebeapi.Connection]:
-    """Возвращает активное транзакционное соединение, если есть."""
-    return _active_txn
+# source -> состояние транзакции
+_active_txns: Dict[str, _TxnState] = {}
 
 
-def get_active_schema() -> Optional[str]:
-    """Возвращает схему активной транзакции."""
-    return _active_txn_schema
+def get_active_connection(source: str):
+    """Возвращает активное транзакционное соединение источника, если есть."""
+    state = _active_txns.get(source)
+    return state.conn if state else None
 
 
-def _clear_transaction():
-    """Сбрасывает состояние транзакции."""
-    global _active_txn, _active_txn_schema, _txn_started_at
-    _active_txn = None
-    _active_txn_schema = None
-    _txn_started_at = None
+def get_active_schema(source: str) -> Optional[str]:
+    """Возвращает схему активной транзакции источника."""
+    state = _active_txns.get(source)
+    return state.schema if state else None
 
 
-def _check_txn_idle_timeout():
-    """Проверяет, не истек ли таймаут бездействия транзакции."""
-    if _active_txn is not None and _txn_started_at is not None:
-        elapsed = time.monotonic() - _txn_started_at
-        if elapsed > TRANSACTION_IDLE_TIMEOUT:
-            logger.warning(
-                f"Транзакция {_active_txn_schema} неактивна {elapsed:.0f}с "
-                f"(лимит {TRANSACTION_IDLE_TIMEOUT}с) — авто-rollback"
-            )
-            try:
-                _active_txn.rollback()
-            except Exception:
-                pass
-            try:
-                _active_txn.close()
-            except Exception:
-                pass
-            _clear_transaction()
-            raise RuntimeError("Транзакция отменена по таймауту бездействия")
+def clear_transaction(source: str) -> None:
+    """Сбрасывает состояние транзакции источника."""
+    _active_txns.pop(source, None)
 
 
-@register_write_tool(mcp)
-def begin_transaction(schema: str) -> str:
-    """
-    Начинает новую транзакцию для указанной схемы.
-
-    Все последующие DML-операции (insert_rows, update_rows, delete_rows)
-    будут выполняться в рамках этой транзакции, пока не вызван
-    commit_transaction() или rollback_transaction().
-
-    Args:
-        schema: Имя схемы для транзакции
-    """
-    global _active_txn, _active_txn_schema, _txn_started_at
-
-    if _active_txn is not None:
-        logger.warning(
-            f"Активная транзакция для {_active_txn_schema} — авто-rollback"
-        )
-        try:
-            _active_txn.rollback()
-        except Exception:
-            pass
-        try:
-            _active_txn.close()
-        except Exception:
-            pass
-        _clear_transaction()
-
-    validate_identifier(schema, "Схема")
-    validate_write_schema(schema)
-
-    _active_txn = get_connection(autocommit=False)
-    _active_txn_schema = schema.upper()
-    _txn_started_at = time.monotonic()
-
-    logger.info(f"begin_transaction: schema={schema}")
-    return f"Транзакция начата для схемы {schema.upper()}."
-
-
-@register_write_tool(mcp)
-def commit_transaction() -> str:
-    """
-    Фиксирует текущую транзакцию.
-    Все изменения, выполненные с момента begin_transaction(), будут сохранены.
-    """
-    global _active_txn, _active_txn_schema
-
-    if _active_txn is None:
-        raise ValueError("Активной транзакции нет. Сначала вызовите begin_transaction().")
-
-    schema = _active_txn_schema
-
+def _rollback_and_close(state: _TxnState) -> None:
+    """Тихо откатывает и закрывает соединение транзакции."""
     try:
-        _active_txn.commit()
-    except Exception as e:
-        try:
-            _active_txn.rollback()
-        except Exception:
-            pass
-        _clear_transaction()
-        raise RuntimeError(f"Ошибка фиксации транзакции: {e}")
-    finally:
-        try:
-            _active_txn.close()
-        except Exception:
-            pass
-        _clear_transaction()
-
-    logger.info(f"commit_transaction: schema={schema}")
-    return f"Транзакция зафиксирована для схемы {schema}."
-
-
-@register_write_tool(mcp)
-def rollback_transaction() -> str:
-    """
-    Отменяет текущую транзакцию.
-    Все изменения с момента begin_transaction() будут отброшены.
-    """
-    global _active_txn, _active_txn_schema
-
-    if _active_txn is None:
-        raise ValueError("Активной транзакции нет. Сначала вызовите begin_transaction().")
-
-    schema = _active_txn_schema
-
-    try:
-        _active_txn.rollback()
+        state.conn.rollback()
     except Exception:
         pass
-    finally:
-        try:
-            _active_txn.close()
-        except Exception:
-            pass
-        _clear_transaction()
+    try:
+        state.conn.close()
+    except Exception:
+        pass
 
-    logger.info(f"rollback_transaction: schema={schema}")
-    return f"Транзакция отменена для схемы {schema}."
+
+def check_txn_idle_timeout(source: str) -> None:
+    """
+    Проверяет, не истёк ли таймаут бездействия транзакции источника.
+    При истечении — авто-rollback и сброс состояния, бросает RuntimeError.
+    """
+    state = _active_txns.get(source)
+    if state is None:
+        return
+    elapsed = time.monotonic() - state.started_at
+    if elapsed > TRANSACTION_IDLE_TIMEOUT:
+        logger.warning(
+            f"Транзакция {state.schema} ({source}) неактивна {elapsed:.0f}с "
+            f"(лимит {TRANSACTION_IDLE_TIMEOUT}с) — авто-rollback"
+        )
+        _rollback_and_close(state)
+        clear_transaction(source)
+        raise RuntimeError("Транзакция отменена по таймауту бездействия")
+
+
+def start_transaction(source: str, schema: str, connect: Callable) -> str:
+    """
+    Начинает транзакцию источника.
+    Если транзакция уже активна — автоматически откатывает её.
+    connect() — фабрика соединений с autocommit=False.
+    Возвращает имя схемы (как передано вызывающей стороной).
+    """
+    existing = _active_txns.get(source)
+    if existing is not None:
+        logger.warning(
+            f"Активная транзакция для {existing.schema} ({source}) — авто-rollback"
+        )
+        _rollback_and_close(existing)
+        clear_transaction(source)
+
+    conn = connect()
+    _active_txns[source] = _TxnState(conn=conn, schema=schema, started_at=time.monotonic())
+    logger.info(f"start_transaction: source={source} schema={schema}")
+    return schema
+
+
+def commit_transaction(source: str) -> str:
+    """
+    Фиксирует активную транзакцию источника и сбрасывает состояние.
+    Возвращает имя схемы транзакции.
+    """
+    state = _active_txns.get(source)
+    if state is None:
+        raise ValueError("Активной транзакции нет. Сначала вызовите begin_transaction().")
+
+    schema = state.schema
+    try:
+        state.conn.commit()
+    except Exception as e:
+        _rollback_and_close(state)
+        clear_transaction(source)
+        raise RuntimeError(f"Ошибка фиксации транзакции: {e}")
+
+    try:
+        state.conn.close()
+    except Exception:
+        pass
+    clear_transaction(source)
+    return schema
+
+
+def rollback_transaction(source: str) -> str:
+    """
+    Откатывает активную транзакцию источника и сбрасывает состояние.
+    Возвращает имя схемы транзакции.
+    """
+    state = _active_txns.get(source)
+    if state is None:
+        raise ValueError("Активной транзакции нет. Сначала вызовите begin_transaction().")
+
+    schema = state.schema
+    try:
+        state.conn.rollback()
+    except Exception:
+        pass
+    try:
+        state.conn.close()
+    except Exception:
+        pass
+    clear_transaction(source)
+    return schema

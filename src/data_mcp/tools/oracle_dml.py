@@ -25,11 +25,16 @@ from data_mcp.core.security import (
 from data_mcp.db.transaction import (
     get_active_connection,
     get_active_schema,
-    _clear_transaction,
-    _check_txn_idle_timeout,
+    clear_transaction,
+    check_txn_idle_timeout,
+    start_transaction,
+    commit_transaction,
+    rollback_transaction,
 )
 
 logger = logging.getLogger(__name__)
+
+_SOURCE = "oracle"
 
 
 def _get_dml_connection():
@@ -37,8 +42,8 @@ def _get_dml_connection():
     Возвращает (connection, in_transaction).
     Если есть активная транзакция — возвращает её соединение.
     """
-    _check_txn_idle_timeout()
-    active = get_active_connection()
+    check_txn_idle_timeout(_SOURCE)
+    active = get_active_connection(_SOURCE)
     if active is not None:
         return active, True
     return get_connection(autocommit=False), False
@@ -59,7 +64,7 @@ def _finish_operation(conn, in_transaction: bool, success: bool):
                 conn.close()
             except Exception:
                 pass
-            _clear_transaction()
+            clear_transaction(_SOURCE)
             logger.warning("Транзакция отменена из-за ошибки в DML-операции.")
     else:
         if success:
@@ -82,11 +87,11 @@ def _dml_context(schema: str, table: str):
 
     conn, in_transaction = _get_dml_connection()
 
-    if get_active_schema() and schema.upper() != get_active_schema():
+    if get_active_schema(_SOURCE) and schema.upper() != get_active_schema(_SOURCE):
         if in_transaction:
             raise ValueError(
                 f"Схема '{schema}' не совпадает со схемой активной транзакции "
-                f"'{get_active_schema()}'. Используйте одну схему в транзакции."
+                f"'{get_active_schema(_SOURCE)}'. Используйте одну схему в транзакции."
             )
 
     try:
@@ -105,7 +110,7 @@ def _dml_context(schema: str, table: str):
 @register_write_tool(mcp)
 @audit_action
 @query_timeout
-def insert_rows(
+def oracle_insert_rows(
     schema: str,
     table: str,
     data: List[Dict[str, Any]],
@@ -183,12 +188,12 @@ def insert_rows(
             curs.close()
 
             _finish_operation(conn, in_transaction, success=True)
-            logger.info(f"insert_rows: {count} row(s) into {schema}.{table}")
+            logger.info(f"oracle_insert_rows: {count} row(s) into {schema}.{table}")
             return f"Вставлено {count} строк в {schema.upper()}.{table.upper()}."
     except RuntimeError:
         raise
     except Exception as e:
-        logger.error(f"insert_rows error: {e}")
+        logger.error(f"oracle_insert_rows error: {e}")
         raise RuntimeError(f"Ошибка вставки: {e}")
 
 
@@ -197,7 +202,7 @@ def insert_rows(
 @register_write_tool(mcp)
 @audit_action
 @query_timeout
-def update_rows(
+def oracle_update_rows(
     schema: str,
     table: str,
     values: Dict[str, Any],
@@ -269,12 +274,12 @@ def update_rows(
                 )
 
             _finish_operation(conn, in_transaction, success=True)
-            logger.info(f"update_rows: {count} row(s) in {schema}.{table}")
+            logger.info(f"oracle_update_rows: {count} row(s) in {schema}.{table}")
             return f"Обновлено {count} строк в {schema.upper()}.{table.upper()}."
     except RuntimeError:
         raise
     except Exception as e:
-        logger.error(f"update_rows error: {e}")
+        logger.error(f"oracle_update_rows error: {e}")
         raise RuntimeError(f"Ошибка обновления: {e}")
 
 
@@ -283,7 +288,7 @@ def update_rows(
 @register_write_tool(mcp)
 @audit_action
 @query_timeout
-def delete_rows(
+def oracle_delete_rows(
     schema: str,
     table: str,
     where: Dict[str, Any],
@@ -335,10 +340,53 @@ def delete_rows(
                 )
 
             _finish_operation(conn, in_transaction, success=True)
-            logger.info(f"delete_rows: {count} row(s) from {schema}.{table}")
+            logger.info(f"oracle_delete_rows: {count} row(s) from {schema}.{table}")
             return f"Удалено {count} строк из {schema.upper()}.{table.upper()}."
     except RuntimeError:
         raise
     except Exception as e:
-        logger.error(f"delete_rows error: {e}")
+        logger.error(f"oracle_delete_rows error: {e}")
         raise RuntimeError(f"Ошибка удаления: {e}")
+
+
+# ==================== ТРАНЗАКЦИИ ====================
+
+@register_write_tool(mcp)
+def oracle_begin_transaction(schema: str) -> str:
+    """
+    Начинает новую транзакцию для указанной схемы Oracle.
+
+    Все последующие DML-операции (oracle_insert_rows, oracle_update_rows,
+    oracle_delete_rows) будут выполняться в рамках этой транзакции,
+    пока не вызван oracle_commit_transaction() или oracle_rollback_transaction().
+
+    Args:
+        schema: Имя схемы для транзакции
+    """
+    validate_identifier(schema, "Схема")
+    validate_write_schema(schema)
+
+    start_transaction(_SOURCE, schema.upper(), lambda: get_connection(autocommit=False))
+    return f"Транзакция начата для схемы {schema.upper()}."
+
+
+@register_write_tool(mcp)
+def oracle_commit_transaction() -> str:
+    """
+    Фиксирует текущую транзакцию Oracle.
+    Все изменения, выполненные с момента oracle_begin_transaction(), будут сохранены.
+    """
+    schema = commit_transaction(_SOURCE)
+    logger.info(f"oracle_commit_transaction: schema={schema}")
+    return f"Транзакция зафиксирована для схемы {schema}."
+
+
+@register_write_tool(mcp)
+def oracle_rollback_transaction() -> str:
+    """
+    Отменяет текущую транзакцию Oracle.
+    Все изменения с момента oracle_begin_transaction() будут отброшены.
+    """
+    schema = rollback_transaction(_SOURCE)
+    logger.info(f"oracle_rollback_transaction: schema={schema}")
+    return f"Транзакция отменена для схемы {schema}."

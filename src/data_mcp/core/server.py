@@ -14,26 +14,28 @@ def _register_tools():
     """
     Регистрирует инструменты только для включённых источников.
     Регистрация происходит через side-effect импорт модулей (@mcp.tool()).
-    Возвращает модуль plsql, если Oracle включён, иначе None.
+    Возвращает модуль oracle_plsql, если Oracle включён, иначе None.
     """
     from data_mcp.core.sources import enabled_sources
 
     sources = enabled_sources()
 
     if "oracle" in sources:
-        from data_mcp.tools import reader, dml, plsql  # noqa: F401
-        from data_mcp.db import transaction  # noqa: F401
-        return plsql
+        from data_mcp.tools import oracle_reader, oracle_dml, oracle_plsql  # noqa: F401
 
-    return None
+    if "postgres" in sources:
+        from data_mcp.tools import pg_reader, pg_dml  # noqa: F401
+
+    return sources
 
 
 def main():
     setup_logging()
     validate_config()
-    plsql_module = _register_tools()
-    if plsql_module is not None:
-        plsql_module._init_db_objects()
+    sources = _register_tools()
+    if "oracle" in sources:
+        from data_mcp.tools import oracle_plsql
+        oracle_plsql._init_db_objects()
     mcp.run(transport="stdio")
 
 
