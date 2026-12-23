@@ -18,22 +18,25 @@ def _register_tools():
     """
     Регистрирует инструменты только для включённых источников.
     Регистрация происходит через side-effect импорт модулей (@mcp.tool()).
-    Возвращает модуль oracle_plsql, если Oracle включён, иначе None.
+    Возвращает множество типов включённых источников.
     """
-    from data_mcp.core.sources import enabled_sources
+    from data_mcp.core.config import SOURCES
 
-    sources = enabled_sources()
+    # list_sources доступен всегда — агент видит, что настроено.
+    from data_mcp.tools import source_tools  # noqa: F401
 
-    if "oracle" in sources:
+    types = {src["type"] for src in SOURCES.values()}
+
+    if "oracle" in types:
         from data_mcp.tools import oracle_reader, oracle_dml, oracle_plsql  # noqa: F401
 
-    if "postgres" in sources:
+    if "postgres" in types:
         from data_mcp.tools import pg_reader, pg_dml  # noqa: F401
 
-    if "kafka" in sources:
+    if "kafka" in types:
         from data_mcp.tools import kafka_tools  # noqa: F401
 
-    return sources
+    return types
 
 
 def check_port_available(host: str, port: int) -> socket.socket:
@@ -63,15 +66,16 @@ def check_port_available(host: str, port: int) -> socket.socket:
 def main():
     setup_logging()
     validate_config()
-    sources = _register_tools()
-    if "oracle" in sources:
+    types = _register_tools()
+    if "oracle" in types:
         from data_mcp.tools import oracle_plsql
         oracle_plsql._init_db_objects()
 
     sock = check_port_available(MCP_HOST, MCP_PORT)
+    from data_mcp.core.config import SOURCES
     print(
         f"data-mcp: HTTP-сервер на http://{MCP_HOST}:{MCP_PORT}/mcp "
-        f"(режим={mcp_mode_name()}, источники={', '.join(sorted(sources)) or 'нет'})",
+        f"(режим={mcp_mode_name()}, источники={', '.join(sorted(SOURCES)) or 'нет'})",
         file=sys.stderr,
     )
     mcp.run(transport="http", host=MCP_HOST, port=MCP_PORT, sockets=[sock])

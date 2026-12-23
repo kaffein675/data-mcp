@@ -9,6 +9,7 @@ import os
 import logging
 import sys
 from enum import Enum
+from typing import Optional
 
 
 def _load_env_file(path: str) -> None:
@@ -78,7 +79,64 @@ def _parse_mode() -> McpMode:
         sys.exit(1)
 
 
-# ==================== JDBC ====================
+# ==================== Источники (включая именованные инстансы) ====================
+
+# Все включённые источники: {имя: {"type", "name", "config", "vars"}}.
+# Дефолтный источник имеет имя, равное типу ("oracle", "postgres", "kafka").
+SOURCES: dict = {}
+
+
+def _build_sources() -> dict:
+    """Строит реестр источников из окружения (после загрузки env-файла)."""
+    from data_mcp.core import sources as _sources
+    return _sources.discover_sources()
+
+
+SOURCES = _build_sources()
+
+
+def get_source(name: Optional[str] = None, type_name: Optional[str] = None) -> dict:
+    """
+    Возвращает конфигурацию источника по имени.
+    name=None и type_name задан — единственный источник этого типа
+    (ошибка, если их несколько: вернёт сообщение со списком имён).
+    Бросает RuntimeError с внятным сообщением.
+    """
+    from data_mcp.core import sources as _sources
+
+    if name is not None:
+        src = SOURCES.get(name)
+        if src is None:
+            available = ", ".join(sorted(SOURCES)) or "нет"
+            raise RuntimeError(
+                f"Источник '{name}' не настроен. Доступные источники: {available}."
+            )
+        return src
+
+    if type_name is not None:
+        of_type = {n: s for n, s in SOURCES.items() if s["type"] == type_name}
+        if not of_type:
+            raise RuntimeError(
+                f"Источник типа '{type_name}' не настроен. "
+                f"Доступные источники: {', '.join(sorted(SOURCES)) or 'нет'}."
+            )
+        if len(of_type) > 1:
+            names = ", ".join(sorted(of_type))
+            raise RuntimeError(
+                f"Настроено несколько источников типа '{type_name}': {names}. "
+                f"Укажите параметр source явно."
+            )
+        return next(iter(of_type.values()))
+
+    raise RuntimeError("Не задан ни источник по имени, ни тип.")
+
+
+def source_config(name: str) -> dict:
+    """Config-словарь источника (jar/url/user/password или bootstrap_servers)."""
+    return get_source(name)["config"]
+
+
+# ==================== JDBC (дефолтный Oracle — обратно совместимые алиасы) ====
 
 JDBC_JAR = os.environ.get("ORACLE_JDBC_JAR")
 JDBC_URL = os.environ.get("ORACLE_JDBC_URL")
@@ -154,6 +212,10 @@ def validate_config():
     """
     from data_mcp.core import sources
 
+    # Перезапускаем реестр: env-файл мог измениться после импорта модуля.
+    SOURCES.clear()
+    SOURCES.update(sources.discover_sources())
+
     # Частично настроенные источники — предупреждаем, но не падаем:
     # переменные могли унаследоваться из окружения (например, ORACLE_PASSWORD).
     for source in sorted(sources.SOURCE_VARS):
@@ -165,18 +227,42 @@ def validate_config():
                 file=sys.stderr,
             )
 
-    enabled = sources.enabled_sources()
-    if not enabled:
+    # Частично настроенные именованные инстансы.
+    for type_name, (_prefix, fields) in sources.SOURCE_TYPES.items():
+        groups: dict = {}
+        for var in os.environ:
+            parsed = sources._parse_var(var, type_name)
+            if parsed is None:
+                continue
+            instance, field_key = parsed
+            if not instance:
+                continue  # дефолтный источник обработан выше
+            groups.setdefault(instance, {})[field_key] = var
+        for instance, field_keys in sorted(groups.items()):
+            if set(field_keys) != set(fields):
+                missing = [
+                    f"{_prefix}_{instance}_{suffix}"
+                    for key, suffix in fields.items() if key not in field_keys
+                ]
+                print(
+                    f"Предупреждение: источник '{type_name}/{instance}' настроен "
+                    f"неполностью (не заданы: {', '.join(missing)}) — источник отключён.",
+                    file=sys.stderr,
+                )
+
+    if not SOURCES:
         print(
             "Ошибка: не задан ни один источник данных. "
             "Настройте Oracle (ORACLE_JDBC_JAR, ORACLE_JDBC_URL, ORACLE_USER, "
             "ORACLE_PASSWORD), PostgreSQL (POSTGRES_JDBC_JAR, POSTGRES_JDBC_URL, "
-            "POSTGRES_USER, POSTGRES_PASSWORD) или Kafka (KAFKA_BOOTSTRAP_SERVERS).",
+            "POSTGRES_USER, POSTGRES_PASSWORD) или Kafka (KAFKA_BOOTSTRAP_SERVERS). "
+            "Для именованных инстансов: ORACLE_<ИМЯ>_* и т.п.",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    if "oracle" in enabled and mcp_mode.can_write and not WRITE_SCHEMAS:
+    has_oracle = any(s["type"] == "oracle" for s in SOURCES.values())
+    if has_oracle and mcp_mode.can_write and not WRITE_SCHEMAS:
         print(
             "Ошибка: режим readwrite требует WRITE_SCHEMAS "
             "(например: SCHEMA1,SCHEMA2)",
@@ -188,7 +274,7 @@ def validate_config():
     logger.info(
         "Config loaded | mode=%s | sources=%s | write_schemas=%s | http=%s:%s",
         mcp_mode,
-        ",".join(sorted(enabled)),
+        ",".join(sorted(SOURCES)),
         WRITE_SCHEMAS or "(readonly)",
         MCP_HOST,
         MCP_PORT,

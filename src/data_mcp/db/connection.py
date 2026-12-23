@@ -1,12 +1,15 @@
 """
 JDBC-соединение с Oracle.
 Единая точка создания соединений с внятными ошибками конфигурации.
+Поддержка именованных инстансов Oracle (параметр source).
 """
 import os
 
 import jaydebeapi
 
-from data_mcp.core.config import JDBC_JAR, JDBC_URL, USER, PASSWORD
+from data_mcp.core.config import (
+    JDBC_JAR, JDBC_URL, USER, PASSWORD, get_source,
+)
 
 
 def _connect(driver: str, jar: str, url: str, props: dict, source_name: str, prefix: str):
@@ -52,15 +55,48 @@ def _connect(driver: str, jar: str, url: str, props: dict, source_name: str, pre
     return conn
 
 
-def get_connection(autocommit: bool = True) -> jaydebeapi.Connection:
-    """Создает JDBC-соединение с Oracle."""
-    props = {
-        "user": USER,
-        "password": PASSWORD,
-        "oracle.jdbc.timezoneAsRegion": "false",
-    }
-    conn = _connect(
-        "oracle.jdbc.OracleDriver", JDBC_JAR, JDBC_URL, props, "Oracle", "ORACLE"
-    )
+def get_connection(source: str = None, autocommit: bool = True) -> jaydebeapi.Connection:
+    """
+    Создаёт JDBC-соединение с Oracle.
+    source — имя источника; None — единственный настроенный Oracle.
+    Если источников типа несколько, а source не передан —
+    ошибка со списком имён (агент должен выбрать явно, см. list_sources).
+    """
+    from data_mcp.core.config import SOURCES
+
+    if source is None:
+        of_type = sorted(n for n, s in SOURCES.items() if s["type"] == "oracle")
+        if len(of_type) > 1:
+            raise RuntimeError(
+                f"Настроено несколько источников Oracle: {', '.join(of_type)}. "
+                f"Укажите параметр source явно (список источников — у инструмента list_sources)."
+            )
+        if of_type:
+            source = of_type[0]
+
+    if source is None:
+        # Ни именованных, ни дефолтного — плоский путь даст внятную ошибку _connect.
+        props = {
+            "user": USER,
+            "password": PASSWORD,
+            "oracle.jdbc.timezoneAsRegion": "false",
+        }
+        conn = _connect(
+            "oracle.jdbc.OracleDriver", JDBC_JAR, JDBC_URL, props, "Oracle", "ORACLE"
+        )
+    else:
+        src = get_source(source)
+        cfg = src["config"]
+        props = {
+            "user": cfg["user"],
+            "password": cfg["password"],
+            "oracle.jdbc.timezoneAsRegion": "false",
+        }
+        prefix = src["vars"]["jar"].rsplit("_JDBC_JAR", 1)[0]
+        label = "Oracle" if src["name"] == "oracle" else f"Oracle '{src['name']}'"
+        conn = _connect(
+            "oracle.jdbc.OracleDriver",
+            cfg["jar"], cfg["url"], props, label, prefix,
+        )
     conn.autocommit = autocommit
     return conn

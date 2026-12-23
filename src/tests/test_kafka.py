@@ -277,7 +277,7 @@ class TestKafkaClientSingleton:
             mock_import.return_value = mock_kafka
             kc.get_consumer()
             kc.reset_clients()
-            assert kc._consumer is None
+            assert kc._consumers == {}
             mock_kafka.KafkaConsumer.return_value.close.assert_called_once()
 
     def test_missing_library_raises_helpful_error(self, kafka_env, monkeypatch):
@@ -288,3 +288,43 @@ class TestKafkaClientSingleton:
         monkeypatch.setitem(sys.modules, "kafka", None)
         with pytest.raises(RuntimeError, match="kafka-python-ng"):
             kc.get_consumer()
+
+class TestKafkaMultiCluster:
+    """Несколько Kafka-кластеров: клиенты по имени источника."""
+
+    def test_separate_consumers_per_cluster(self, kafka_env):
+        import os
+        os.environ["KAFKA_PROD_BOOTSTRAP_SERVERS"] = "prod:9092"
+        _reload_for_kafka()
+        import data_mcp.core.kafka_client as kc
+
+        with patch.object(kc, "_import_kafka") as mock_import:
+            mock_kafka = MagicMock()
+            # Разные клиенты на каждый вызов KafkaConsumer(...)
+            mock_kafka.KafkaConsumer.side_effect = [MagicMock(), MagicMock()]
+            mock_import.return_value = mock_kafka
+            default_c = kc.get_consumer("kafka")   # дефолтный кластер
+            prod_c = kc.get_consumer("prod")       # именованный
+            assert default_c is not prod_c
+            # Адреса разные
+            calls = mock_kafka.KafkaConsumer.call_args_list
+            servers = [c.kwargs["bootstrap_servers"] for c in calls]
+            assert "localhost:9092" in servers
+            assert "prod:9092" in servers
+
+    def test_multiple_clusters_without_source_raises(self, env_cleanup):
+        import os
+        os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "a:9092"
+        os.environ["KAFKA_PROD_BOOTSTRAP_SERVERS"] = "b:9092"
+        _reload_for_kafka()
+        import data_mcp.core.kafka_client as kc
+
+        with pytest.raises(RuntimeError, match="source"):
+            kc.get_consumer()
+
+    def test_named_source_unknown_raises(self, kafka_env):
+        _reload_for_kafka()
+        import data_mcp.core.kafka_client as kc
+
+        with pytest.raises(RuntimeError):
+            kc.get_consumer("nope")

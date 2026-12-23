@@ -15,12 +15,15 @@ logger = logging.getLogger(__name__)
 
 
 @mcp.tool()
-def oracle_get_schema_info() -> str:
+def oracle_get_schema_info(source: Optional[str] = None) -> str:
     """
     Возвращает список доступных схем и таблиц в базе данных.
     Вызывай этот инструмент в начале работы, чтобы понять структуру БД.
+
+    Args:
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
         curs.execute("""
@@ -54,15 +57,16 @@ def oracle_get_schema_info() -> str:
 
 
 @mcp.tool()
-def oracle_describe_table(schema: str, table_name: str) -> str:
+def oracle_describe_table(schema: str, table_name: str, source: Optional[str] = None) -> str:
     """
     Возвращает структуру таблицы: имена колонок, типы данных и nullable.
 
     Args:
         schema: Имя схемы (владельца таблицы)
         table_name: Имя таблицы
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
         curs.execute("""
@@ -101,7 +105,11 @@ def oracle_describe_table(schema: str, table_name: str) -> str:
 
 
 @mcp.tool()
-def oracle_execute_query(query: str, row_limit: Optional[int] = None) -> str:
+def oracle_execute_query(
+    query: str,
+    row_limit: Optional[int] = None,
+    source: Optional[str] = None,
+) -> str:
     """
     Выполняет SELECT-запрос к Oracle 10g XE и возвращает результат.
 
@@ -113,6 +121,7 @@ def oracle_execute_query(query: str, row_limit: Optional[int] = None) -> str:
     Args:
         query: SQL-запрос (только SELECT)
         row_limit: Максимум строк (по умолчанию 100)
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
     query = query.strip().rstrip(";")
 
@@ -132,7 +141,7 @@ def oracle_execute_query(query: str, row_limit: Optional[int] = None) -> str:
 
     logger.info(f"Executing: {safe_query}")
 
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
         curs.execute(safe_query)

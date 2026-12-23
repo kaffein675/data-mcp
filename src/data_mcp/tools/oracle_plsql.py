@@ -22,14 +22,15 @@ logger = logging.getLogger(__name__)
 # ==================== ИНСТРУМЕНТЫ ====================
 
 @mcp.tool()
-def oracle_get_packages(schema: Optional[str] = None) -> str:
+def oracle_get_packages(schema: Optional[str] = None, source: Optional[str] = None) -> str:
     """
     Возвращает список PL/SQL пакетов в указанной схеме (или всех доступных).
 
     Args:
         schema: Имя схемы. Если не указано — ищет во всех доступных схемах.
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
 
@@ -74,18 +75,19 @@ def oracle_get_packages(schema: Optional[str] = None) -> str:
 
 
 @mcp.tool()
-def oracle_get_package_info(schema: str, package: str) -> str:
+def oracle_get_package_info(schema: str, package: str, source: Optional[str] = None) -> str:
     """
     Возвращает информацию о PL/SQL пакете: процедуры, функции и их параметры.
 
     Args:
         schema: Имя схемы
         package: Имя пакета
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
     validate_identifier(schema, "Схема")
     validate_identifier(package, "Пакет")
 
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
 
@@ -159,6 +161,7 @@ def oracle_execute_package(
     procedure: str,
     params: Optional[Dict[str, Any]] = None,
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Выполняет процедуру PL/SQL пакета.
@@ -172,6 +175,7 @@ def oracle_execute_package(
         procedure: Имя процедуры
         params: Словарь IN-параметров. Пример: {"P_ID": 1, "P_NAME": "Test"}
         dry_run: Если True — показывает SQL без выполнения
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
     validate_identifier(schema, "Схема")
     validate_identifier(package, "Пакет")
@@ -182,7 +186,7 @@ def oracle_execute_package(
     pkg = package.upper()
     proc = procedure.upper()
 
-    conn = get_connection(autocommit=False)
+    conn = get_connection(source, autocommit=False)
     try:
         curs = conn.cursor()
         curs.execute("BEGIN DBMS_OUTPUT.ENABLE(1000000); END;")
@@ -352,7 +356,13 @@ def _fetch_dbms_output(curs) -> List[str]:
 
 
 @mcp.tool()
-def oracle_execute_function(schema: str, package: str, function: str, params: Optional[Dict[str, Any]] = None) -> str:
+def oracle_execute_function(
+    schema: str,
+    package: str,
+    function: str,
+    params: Optional[Dict[str, Any]] = None,
+    source: Optional[str] = None,
+) -> str:
     """
     Выполняет функцию PL/SQL пакета и возвращает результат.
 
@@ -361,12 +371,13 @@ def oracle_execute_function(schema: str, package: str, function: str, params: Op
         package: Имя пакета
         function: Имя функции
         params: Словарь IN-параметров. Пример: {"P_ID": 1}
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
     validate_identifier(schema, "Схема")
     validate_identifier(package, "Пакет")
     validate_identifier(function, "Функция")
 
-    conn = get_connection()
+    conn = get_connection(source)
     try:
         curs = conn.cursor()
 
@@ -430,6 +441,7 @@ def oracle_execute_sql_script(
     sql: str,
     schema: Optional[str] = None,
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Выполняет многострочный PL/SQL блок.
@@ -443,6 +455,7 @@ def oracle_execute_sql_script(
         sql: PL/SQL код. Пример: "BEGIN MY_PKG.MY_PROC(1); END;"
         schema: Разрешённая схема для записи. Обязателен, если ALLOW_UNRESTRICTED_SQL=false.
         dry_run: Если True — показывает SQL без выполнения
+        source: Имя источника Oracle (см. list_sources). По умолчанию — единственный настроенный.
     """
     sql = sql.strip().rstrip(";")
 
@@ -462,7 +475,7 @@ def oracle_execute_sql_script(
                 "Установите ALLOW_UNRESTRICTED_SQL=true для обхода."
             )
 
-    conn = get_connection(autocommit=False)
+    conn = get_connection(source, autocommit=False)
     try:
         curs = conn.cursor()
         curs.execute("BEGIN DBMS_OUTPUT.ENABLE(1000000); END;")

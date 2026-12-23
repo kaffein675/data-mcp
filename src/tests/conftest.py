@@ -23,7 +23,12 @@ def fake_jar() -> str:
 
 @pytest.fixture(autouse=True)
 def env_cleanup():
-    """Сбрасывает тестовые env vars до дефолтных значений."""
+    """
+    Сбрасывает тестовые env vars до дефолтных значений.
+    После теста полностью восстанавливает исходное окружение —
+    включая добавленные тестом переменные (именованные источники
+    вида ORACLE_SALES_JDBC_URL и т.п.), чтобы тесты не протекали друг в друга.
+    """
     test_keys = [
         "MCP_MODE", "WRITE_SCHEMAS",
         "MCP_HOST", "MCP_PORT", "DATA_MCP_ENV",
@@ -37,14 +42,12 @@ def env_cleanup():
         "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_WRITE_SCHEMAS",
         "KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUME_LIMIT",
     ]
-    saved = {k: os.environ.get(k) for k in test_keys if k in os.environ}
+    original = dict(os.environ)
     for k in test_keys:
         os.environ.pop(k, None)
     yield
-    for k in test_keys:
-        os.environ.pop(k, None)
-    for k, v in saved.items():
-        os.environ[k] = v
+    os.environ.clear()
+    os.environ.update(original)
 
 
 @pytest.fixture

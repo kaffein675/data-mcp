@@ -72,15 +72,18 @@ def _format_messages(msgs: List[Dict[str, Any]]) -> str:
 # ==================== ЧТЕНИЕ ====================
 
 @mcp.tool()
-def kafka_list_topics() -> str:
+def kafka_list_topics(source: Optional[str] = None) -> str:
     """
     Возвращает список топиков Kafka и количество партиций в каждом.
     Вызывай этот инструмент в начале работы с Kafka, чтобы понять структуру.
+
+    Args:
+        source: Имя Kafka-кластера (см. list_sources). По умолчанию — единственный настроенный.
     """
     try:
         from data_mcp.core.kafka_client import get_consumer, consumer_lock
         with consumer_lock:
-            consumer = get_consumer()
+            consumer = get_consumer(source)
             metadata = consumer.list_topics(timeout=10)
             topics = metadata.topics
     except Exception as e:
@@ -103,17 +106,18 @@ def kafka_list_topics() -> str:
 
 
 @mcp.tool()
-def kafka_describe_topic(topic: str) -> str:
+def kafka_describe_topic(topic: str, source: Optional[str] = None) -> str:
     """
     Возвращает описание топика Kafka: партиции, реплики, лидеры.
 
     Args:
         topic: Имя топика
+        source: Имя Kafka-кластера (см. list_sources). По умолчанию — единственный настроенный.
     """
     try:
         from data_mcp.core.kafka_client import get_consumer, consumer_lock
         with consumer_lock:
-            consumer = get_consumer()
+            consumer = get_consumer(source)
             metadata = consumer.list_topics(topic, timeout=10)
     except Exception as e:
         logger.error(f"kafka_describe_topic error: {e}")
@@ -145,6 +149,7 @@ def kafka_consume(
     limit: Optional[int] = None,
     partition: Optional[int] = None,
     from_offset: Optional[int] = None,
+    source: Optional[str] = None,
 ) -> str:
     """
     Читает сообщения из топика Kafka (без консьюмер-группы, ручной assign).
@@ -157,6 +162,7 @@ def kafka_consume(
         limit: Максимум сообщений (по умолчанию KAFKA_CONSUME_LIMIT=100)
         partition: Номер партиции. Если не указан — читается первая партиция
         from_offset: Начать с этого офсета. Если не указан — последние сообщения
+        source: Имя Kafka-кластера (см. list_sources). По умолчанию — единственный настроенный.
     """
     try:
         from data_mcp.core import kafka_client
@@ -166,7 +172,7 @@ def kafka_consume(
 
         # KafkaConsumer не потокобезопасен — весь assign/seek/consume под локом.
         with kafka_client.consumer_lock:
-            consumer = kafka_client.get_consumer()
+            consumer = kafka_client.get_consumer(source)
 
             # Определяем партиции
             if partition is not None:
@@ -218,6 +224,7 @@ def kafka_produce(
     topic: str,
     messages: List[Dict[str, Any]],
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Отправляет сообщения в топик Kafka.
@@ -230,6 +237,7 @@ def kafka_produce(
         messages: Массив объектов {"key": ..., "value": ...}.
                   Пример: [{"key": "user1", "value": {"id": 1}}]
         dry_run: Если True — показывает, что будет отправлено, без отправки
+        source: Имя Kafka-кластера (см. list_sources). По умолчанию — единственный настроенный.
     """
     if not messages:
         return "Нет сообщений для отправки."
@@ -255,7 +263,7 @@ def kafka_produce(
 
     try:
         from data_mcp.core.kafka_client import get_producer
-        producer = get_producer()
+        producer = get_producer(source)
         futures = [
             producer.send(topic, key=p["key"], value=p["value"])
             for p in prepared

@@ -5,7 +5,7 @@ DML-инструменты для PostgreSQL: INSERT, UPDATE, DELETE, транз
 """
 import logging
 from contextlib import contextmanager
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from data_mcp.core.app import mcp
 from data_mcp.core.config import (
@@ -36,19 +36,25 @@ logger = logging.getLogger(__name__)
 _SOURCE = "postgres"
 
 
-def _get_dml_connection():
+def _txn_source(source: Optional[str]) -> str:
+    """Ключ транзакции: дефолтный источник — "postgres", именованный — "postgres:<имя>"."""
+    return _SOURCE if source is None else f"{_SOURCE}:{source}"
+
+
+def _get_dml_connection(source: Optional[str] = None):
     """
     Возвращает (connection, in_transaction).
     Если есть активная транзакция — возвращает её соединение.
     """
-    check_txn_idle_timeout(_SOURCE)
-    active = get_active_connection(_SOURCE)
+    txn_key = _txn_source(source)
+    check_txn_idle_timeout(txn_key)
+    active = get_active_connection(txn_key)
     if active is not None:
         return active, True
-    return get_connection(autocommit=False), False
+    return get_connection(source, autocommit=False), False
 
 
-def _finish_operation(conn, in_transaction: bool, success: bool):
+def _finish_operation(conn, in_transaction: bool, success: bool, source: Optional[str] = None):
     """
     Завершает операцию: commit/rollback + close (только если не в транзакции).
     При ошибке внутри транзакции — rollback + сброс состояния.
@@ -63,7 +69,7 @@ def _finish_operation(conn, in_transaction: bool, success: bool):
                 conn.close()
             except Exception:
                 pass
-            clear_transaction(_SOURCE)
+            clear_transaction(_txn_source(source))
             logger.warning("Транзакция отменена из-за ошибки в DML-операции.")
     else:
         if success:
@@ -74,7 +80,7 @@ def _finish_operation(conn, in_transaction: bool, success: bool):
 
 
 @contextmanager
-def _dml_context(schema: str, table: str):
+def _dml_context(schema: str, table: str, source: Optional[str] = None):
     """
     Общий контекст для DML-операций: валидация, подключение, проверка таблицы.
     Yield: (conn, col_map, in_transaction), где col_map —
@@ -85,13 +91,14 @@ def _dml_context(schema: str, table: str):
     validate_pg_identifier(table, "Таблица")
     validate_pg_write_schema(schema)
 
-    conn, in_transaction = _get_dml_connection()
+    conn, in_transaction = _get_dml_connection(source)
+    txn_key = _txn_source(source)
 
-    if get_active_schema(_SOURCE) and schema != get_active_schema(_SOURCE):
+    if get_active_schema(txn_key) and schema != get_active_schema(txn_key):
         if in_transaction:
             raise ValueError(
                 f"Схема '{schema}' не совпадает со схемой активной транзакции "
-                f"'{get_active_schema(_SOURCE)}'. Используйте одну схему в транзакции."
+                f"'{get_active_schema(txn_key)}'. Используйте одну схему в транзакции."
             )
 
     try:
@@ -102,7 +109,7 @@ def _dml_context(schema: str, table: str):
         col_map = {c.lower(): c for c in table_cols}
         yield conn, col_map, in_transaction
     except Exception:
-        _finish_operation(conn, in_transaction, success=False)
+        _finish_operation(conn, in_transaction, success=False, source=source)
         raise
 
 
@@ -116,6 +123,7 @@ def pg_insert_rows(
     table: str,
     data: List[Dict[str, Any]],
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Вставляет строки в таблицу PostgreSQL.
@@ -126,6 +134,7 @@ def pg_insert_rows(
         data: Массив объектов, где ключи — имена колонок, значения — данные.
               Пример: [{"id": 1, "name": "Test"}, {"id": 2, "name": "Test2"}]
         dry_run: Если True — показывает SQL без выполнения
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
     if not data:
         return "Нет данных для вставки."
@@ -134,7 +143,7 @@ def pg_insert_rows(
         return f"Превышен лимит вставки: {len(data)} > {INSERT_BATCH_SIZE}."
 
     try:
-        with _dml_context(schema, table) as (conn, col_map, in_transaction):
+        with _dml_context(schema, table, source) as (conn, col_map, in_transaction):
             # Нормализация колонок (регистронезависимо)
             normalized_rows = []
             for row in data:
@@ -182,7 +191,7 @@ def pg_insert_rows(
             count = curs.rowcount
             curs.close()
 
-            _finish_operation(conn, in_transaction, success=True)
+            _finish_operation(conn, in_transaction, success=True, source=source)
             logger.info(f"pg_insert_rows: {count} row(s) into {schema}.{table}")
             return f"Вставлено {count} строк в {schema}.{table}."
     except RuntimeError:
@@ -203,6 +212,7 @@ def pg_update_rows(
     values: Dict[str, Any],
     where: Dict[str, Any],
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Обновляет строки в таблице PostgreSQL.
@@ -213,6 +223,7 @@ def pg_update_rows(
         values: Объект с колонками и новыми значениями. Пример: {"status": "ACTIVE"}
         where: Объект с условиями фильтрации. Пример: {"id": 5}
         dry_run: Если True — показывает SQL без выполнения
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
     if not values:
         return "Нет данных для обновления."
@@ -221,7 +232,7 @@ def pg_update_rows(
         raise ValueError("WHERE-условие обязательно для UPDATE.")
 
     try:
-        with _dml_context(schema, table) as (conn, col_map, in_transaction):
+        with _dml_context(schema, table, source) as (conn, col_map, in_transaction):
             # SET-пары
             set_pairs = []
             set_params = []
@@ -262,13 +273,13 @@ def pg_update_rows(
             curs.close()
 
             if count > MAX_WRITE_ROWS:
-                _finish_operation(conn, in_transaction, success=False)
+                _finish_operation(conn, in_transaction, success=False, source=source)
                 raise ValueError(
                     f"Превышен лимит затронутых строк: {count} > {MAX_WRITE_ROWS}. "
                     f"Уточните WHERE-условие."
                 )
 
-            _finish_operation(conn, in_transaction, success=True)
+            _finish_operation(conn, in_transaction, success=True, source=source)
             logger.info(f"pg_update_rows: {count} row(s) in {schema}.{table}")
             return f"Обновлено {count} строк в {schema}.{table}."
     except RuntimeError:
@@ -288,6 +299,7 @@ def pg_delete_rows(
     table: str,
     where: Dict[str, Any],
     dry_run: bool = False,
+    source: Optional[str] = None,
 ) -> str:
     """
     Удаляет строки из таблицы PostgreSQL.
@@ -297,12 +309,13 @@ def pg_delete_rows(
         table: Имя таблицы
         where: Объект с условиями фильтрации. Пример: {"id": 5}
         dry_run: Если True — показывает SQL без выполнения
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
     if not where:
         raise ValueError("WHERE-условие обязательно для DELETE.")
 
     try:
-        with _dml_context(schema, table) as (conn, col_map, in_transaction):
+        with _dml_context(schema, table, source) as (conn, col_map, in_transaction):
             where_parts = []
             where_params = []
             for key, val in where.items():
@@ -328,13 +341,13 @@ def pg_delete_rows(
             curs.close()
 
             if count > MAX_WRITE_ROWS:
-                _finish_operation(conn, in_transaction, success=False)
+                _finish_operation(conn, in_transaction, success=False, source=source)
                 raise ValueError(
                     f"Превышен лимит затронутых строк: {count} > {MAX_WRITE_ROWS}. "
                     f"Уточните WHERE-условие."
                 )
 
-            _finish_operation(conn, in_transaction, success=True)
+            _finish_operation(conn, in_transaction, success=True, source=source)
             logger.info(f"pg_delete_rows: {count} row(s) from {schema}.{table}")
             return f"Удалено {count} строк из {schema}.{table}."
     except RuntimeError:
@@ -347,7 +360,7 @@ def pg_delete_rows(
 # ==================== ТРАНЗАКЦИИ ====================
 
 @register_write_tool(mcp)
-def pg_begin_transaction(schema: str) -> str:
+def pg_begin_transaction(schema: str, source: Optional[str] = None) -> str:
     """
     Начинает новую транзакцию для указанной схемы PostgreSQL.
 
@@ -357,31 +370,41 @@ def pg_begin_transaction(schema: str) -> str:
 
     Args:
         schema: Имя схемы для транзакции
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
     validate_pg_identifier(schema, "Схема")
     validate_pg_write_schema(schema)
 
-    start_transaction(_SOURCE, schema, lambda: get_connection(autocommit=False))
+    start_transaction(
+        _txn_source(source), schema,
+        lambda: get_connection(source, autocommit=False),
+    )
     return f"Транзакция начата для схемы {schema}."
 
 
 @register_write_tool(mcp)
-def pg_commit_transaction() -> str:
+def pg_commit_transaction(source: Optional[str] = None) -> str:
     """
     Фиксирует текущую транзакцию PostgreSQL.
     Все изменения, выполненные с момента pg_begin_transaction(), будут сохранены.
+
+    Args:
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
-    schema = commit_transaction(_SOURCE)
+    schema = commit_transaction(_txn_source(source))
     logger.info(f"pg_commit_transaction: schema={schema}")
     return f"Транзакция зафиксирована для схемы {schema}."
 
 
 @register_write_tool(mcp)
-def pg_rollback_transaction() -> str:
+def pg_rollback_transaction(source: Optional[str] = None) -> str:
     """
     Отменяет текущую транзакцию PostgreSQL.
     Все изменения с момента pg_begin_transaction() будут отброшены.
+
+    Args:
+        source: Имя источника PostgreSQL (см. list_sources). По умолчанию — единственный настроенный.
     """
-    schema = rollback_transaction(_SOURCE)
+    schema = rollback_transaction(_txn_source(source))
     logger.info(f"pg_rollback_transaction: schema={schema}")
     return f"Транзакция отменена для схемы {schema}."
