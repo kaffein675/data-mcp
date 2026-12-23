@@ -17,7 +17,7 @@ def env_cleanup():
         "ALLOW_UNRESTRICTED_SQL", "LOG_ENABLED",
         "POSTGRES_JDBC_JAR", "POSTGRES_JDBC_URL",
         "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_WRITE_SCHEMAS",
-        "KAFKA_BOOTSTRAP_SERVERS",
+        "KAFKA_BOOTSTRAP_SERVERS", "KAFKA_CONSUME_LIMIT",
     ]
     saved = {k: os.environ.get(k) for k in test_keys if k in os.environ}
     for k in test_keys:
@@ -48,6 +48,31 @@ def readwrite_env(env_cleanup):
     os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@localhost:1521:xe"
     os.environ["ORACLE_USER"] = "test_user"
     os.environ["ORACLE_PASSWORD"] = "test_pass"
+
+
+@pytest.fixture
+def kafka_env(env_cleanup):
+    """Окружение: Kafka настроена, readonly режим."""
+    os.environ["MCP_MODE"] = "readonly"
+    os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "localhost:9092"
+
+
+@pytest.fixture
+def kafka_readwrite_env(env_cleanup):
+    """Окружение: Kafka + readwrite режим."""
+    os.environ["MCP_MODE"] = "readwrite"
+    os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "localhost:9092"
+
+
+@pytest.fixture(autouse=True)
+def reset_kafka_clients():
+    """Сбрасывает Kafka-клиенты между тестами."""
+    yield
+    try:
+        from data_mcp.core.kafka_client import reset_clients
+        reset_clients()
+    except Exception:
+        pass
 
 
 @pytest.fixture

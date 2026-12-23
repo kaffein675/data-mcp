@@ -58,6 +58,11 @@ PG_JDBC_URL = os.environ.get("POSTGRES_JDBC_URL")
 PG_USER = os.environ.get("POSTGRES_USER")
 PG_PASSWORD = os.environ.get("POSTGRES_PASSWORD")
 
+# ==================== Kafka ====================
+
+KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS")
+KAFKA_CONSUME_LIMIT = int(os.environ.get("KAFKA_CONSUME_LIMIT", "100"))
+
 # ==================== Режим ====================
 
 mcp_mode = _parse_mode()

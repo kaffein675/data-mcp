@@ -126,6 +126,14 @@ class TestAuditDecorator:
         os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@x"
         os.environ["ORACLE_USER"] = "u"
         os.environ["ORACLE_PASSWORD"] = "p"
+        # Снимаем хендлеры от предыдущих тестов (logger — синглтон logging)
+        stale = logging.getLogger("mcp_audit")
+        for h in list(stale.handlers):
+            stale.removeHandler(h)
+            try:
+                h.close()
+            except Exception:
+                pass
         _reload_security()
         from data_mcp.core.security import audit_action, _audit_logger
 

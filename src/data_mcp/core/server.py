@@ -26,6 +26,9 @@ def _register_tools():
     if "postgres" in sources:
         from data_mcp.tools import pg_reader, pg_dml  # noqa: F401
 
+    if "kafka" in sources:
+        from data_mcp.tools import kafka_tools  # noqa: F401
+
     return sources
 
 
