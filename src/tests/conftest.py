@@ -15,6 +15,9 @@ def env_cleanup():
         "PLSQL_MAX_OUT_ROWS", "QUERY_TIMEOUT", "TRANSACTION_IDLE_TIMEOUT",
         "AUDIT_ENABLED", "AUDIT_LOG_PATH", "QUERY_LOG_PATH",
         "ALLOW_UNRESTRICTED_SQL", "LOG_ENABLED",
+        "POSTGRES_JDBC_JAR", "POSTGRES_JDBC_URL",
+        "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_WRITE_SCHEMAS",
+        "KAFKA_BOOTSTRAP_SERVERS",
     ]
     saved = {k: os.environ.get(k) for k in test_keys if k in os.environ}
     for k in test_keys:

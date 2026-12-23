@@ -62,27 +62,44 @@ WRITE_SCHEMAS: frozenset = frozenset(
     s.upper() for s in _raw_schemas.split(",") if s.upper()
 )
 
+_raw_pg_schemas = os.environ.get("POSTGRES_WRITE_SCHEMAS", "").strip()
+POSTGRES_WRITE_SCHEMAS: frozenset = frozenset(
+    s.upper() for s in _raw_pg_schemas.split(",") if s.upper()
+)
+
 
 def validate_config():
-    """Проверяет обязательные переменные окружения."""
-    missing = []
-    for name, val in [
-        ("ORACLE_JDBC_JAR", JDBC_JAR),
-        ("ORACLE_JDBC_URL", JDBC_URL),
-        ("ORACLE_USER", USER),
-        ("ORACLE_PASSWORD", PASSWORD),
-    ]:
-        if not val:
-            missing.append(name)
+    """
+    Проверяет конфигурацию:
+    - задан хотя бы один полностью настроенный источник данных;
+    - частичная конфигурация источника — предупреждение (источник отключается);
+    - для Oracle в readwrite-режиме заданы WRITE_SCHEMAS.
+    """
+    from data_mcp.core import sources
 
-    if missing:
+    # Частично настроенные источники — предупреждаем, но не падаем:
+    # переменные могли унаследоваться из окружения (например, ORACLE_PASSWORD).
+    for source in sorted(sources.SOURCE_VARS):
+        if sources.partially_configured(source):
+            missing = sources.missing_vars(source)
+            print(
+                f"Предупреждение: источник '{source}' настроен неполностью "
+                f"(не заданы: {', '.join(missing)}) — источник отключён.",
+                file=sys.stderr,
+            )
+
+    enabled = sources.enabled_sources()
+    if not enabled:
         print(
-            f"Ошибка: не заданы переменные окружения: {', '.join(missing)}",
+            "Ошибка: не задан ни один источник данных. "
+            "Настройте Oracle (ORACLE_JDBC_JAR, ORACLE_JDBC_URL, ORACLE_USER, "
+            "ORACLE_PASSWORD), PostgreSQL (POSTGRES_JDBC_JAR, POSTGRES_JDBC_URL, "
+            "POSTGRES_USER, POSTGRES_PASSWORD) или Kafka (KAFKA_BOOTSTRAP_SERVERS).",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    if mcp_mode.can_write and not WRITE_SCHEMAS:
+    if "oracle" in enabled and mcp_mode.can_write and not WRITE_SCHEMAS:
         print(
             "Ошибка: режим readwrite требует WRITE_SCHEMAS "
             "(например: SCHEMA1,SCHEMA2)",
@@ -92,12 +109,10 @@ def validate_config():
 
     logger = logging.getLogger("data_mcp")
     logger.info(
-        "Config loaded | mode=%s | write_schemas=%s | user=%s | url=%s | jar=%s",
+        "Config loaded | mode=%s | sources=%s | write_schemas=%s",
         mcp_mode,
+        ",".join(sorted(enabled)),
         WRITE_SCHEMAS or "(readonly)",
-        USER,
-        JDBC_URL,
-        JDBC_JAR,
     )
 
 
