@@ -78,10 +78,11 @@ def kafka_list_topics() -> str:
     Вызывай этот инструмент в начале работы с Kafka, чтобы понять структуру.
     """
     try:
-        from data_mcp.core.kafka_client import get_consumer
-        consumer = get_consumer()
-        metadata = consumer.list_topics(timeout=10)
-        topics = metadata.topics
+        from data_mcp.core.kafka_client import get_consumer, consumer_lock
+        with consumer_lock:
+            consumer = get_consumer()
+            metadata = consumer.list_topics(timeout=10)
+            topics = metadata.topics
     except Exception as e:
         logger.error(f"kafka_list_topics error: {e}")
         return f"Ошибка: {e}"
@@ -110,9 +111,10 @@ def kafka_describe_topic(topic: str) -> str:
         topic: Имя топика
     """
     try:
-        from data_mcp.core.kafka_client import get_consumer
-        consumer = get_consumer()
-        metadata = consumer.list_topics(topic, timeout=10)
+        from data_mcp.core.kafka_client import get_consumer, consumer_lock
+        with consumer_lock:
+            consumer = get_consumer()
+            metadata = consumer.list_topics(topic, timeout=10)
     except Exception as e:
         logger.error(f"kafka_describe_topic error: {e}")
         return f"Ошибка: {e}"
@@ -156,45 +158,47 @@ def kafka_consume(
         partition: Номер партиции. Если не указан — читается первая партиция
         from_offset: Начать с этого офсета. Если не указан — последние сообщения
     """
-    from data_mcp.core import kafka_client
-    from kafka import TopicPartition
-
-    limit = limit or KAFKA_CONSUME_LIMIT
-
     try:
-        consumer = kafka_client.get_consumer()
+        from data_mcp.core import kafka_client
+        from kafka import TopicPartition
 
-        # Определяем партиции
-        if partition is not None:
-            tps = [TopicPartition(topic, partition)]
-        else:
-            metadata = consumer.list_topics(topic, timeout=10)
-            if topic not in metadata.topics:
-                return f"Топик '{topic}' не найден."
-            first_partition = min(metadata.topics[topic].partitions.keys())
-            tps = [TopicPartition(topic, first_partition)]
+        limit = limit or KAFKA_CONSUME_LIMIT
 
-        consumer.assign(tps)
+        # KafkaConsumer не потокобезопасен — весь assign/seek/consume под локом.
+        with kafka_client.consumer_lock:
+            consumer = kafka_client.get_consumer()
 
-        if from_offset is not None:
+            # Определяем партиции
+            if partition is not None:
+                tps = [TopicPartition(topic, partition)]
+            else:
+                metadata = consumer.list_topics(topic, timeout=10)
+                if topic not in metadata.topics:
+                    return f"Топик '{topic}' не найден."
+                first_partition = min(metadata.topics[topic].partitions.keys())
+                tps = [TopicPartition(topic, first_partition)]
+
+            consumer.assign(tps)
+
+            if from_offset is not None:
+                for tp in tps:
+                    consumer.seek(tp, from_offset)
+            else:
+                # Читаем хвост: seek к концу, вычисляем начало от него
+                end_offsets = consumer.end_offsets(tps)
+                for tp in tps:
+                    end = end_offsets.get(tp, 0)
+                    consumer.seek(tp, max(0, end - limit))
+
+            messages = []
             for tp in tps:
-                consumer.seek(tp, from_offset)
-        else:
-            # Читаем хвост: seek к концу, вычисляем начало от него
-            end_offsets = consumer.end_offsets(tps)
-            for tp in tps:
-                end = end_offsets.get(tp, 0)
-                consumer.seek(tp, max(0, end - limit))
-
-        messages = []
-        for tp in tps:
-            batch = consumer.consume(num_messages=limit, timeout=5)
-            for msg in batch:
-                messages.append(_msg_to_dict(msg))
+                batch = consumer.consume(num_messages=limit, timeout=5)
+                for msg in batch:
+                    messages.append(_msg_to_dict(msg))
+                    if len(messages) >= limit:
+                        break
                 if len(messages) >= limit:
                     break
-            if len(messages) >= limit:
-                break
 
         logger.info(f"kafka_consume: {len(messages)} message(s) from {topic}")
         result = f"Прочитано **{len(messages)}** сообщение(й) из `{topic}`:\n\n"

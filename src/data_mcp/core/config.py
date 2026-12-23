@@ -1,11 +1,56 @@
 """
 Конфигурация MCP-сервера для подключения к источникам данных.
 Поддержка режимов: readonly (default), readwrite.
+
+Переменные могут задаваться через окружение или env-файл DATA_MCP_ENV
+(KEY=VALUE на строку); реальные переменные окружения имеют приоритет.
 """
 import os
 import logging
 import sys
 from enum import Enum
+
+
+def _load_env_file(path: str) -> None:
+    """
+    Загружает переменные из env-файла KEY=VALUE в os.environ,
+    не перезаписывая уже заданные переменные окружения.
+    Пустые строки и комментарии (#) пропускаются, кавычки обрезаются.
+    Файл отсутствует — не ошибка (сервер может запускаться без него).
+    """
+    if not path:
+        return
+    expanded = os.path.expanduser(path)
+    if not os.path.isfile(expanded):
+        print(
+            f"Предупреждение: DATA_MCP_ENV={path!r} — файл не найден, "
+            "используется только окружение.",
+            file=sys.stderr,
+        )
+        return
+    try:
+        with open(expanded, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key = key.strip()
+                value = value.strip().strip("\"'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+    except OSError as e:
+        print(
+            f"Ошибка: не удалось прочитать env-файл DATA_MCP_ENV={path!r}: {e}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+# Env-файл загружаем ПЕРВЫМ — остальной конфиг читается уже с учётом него.
+_load_env_file(os.environ.get("DATA_MCP_ENV", ""))
 
 
 class McpMode(str, Enum):
@@ -62,6 +107,25 @@ PG_PASSWORD = os.environ.get("POSTGRES_PASSWORD")
 
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS")
 KAFKA_CONSUME_LIMIT = int(os.environ.get("KAFKA_CONSUME_LIMIT", "100"))
+
+# ==================== Сервер (HTTP-транспорт) ====================
+
+MCP_HOST = os.environ.get("MCP_HOST", "127.0.0.1").strip() or "127.0.0.1"
+_raw_port = os.environ.get("MCP_PORT", "8000").strip()
+try:
+    MCP_PORT = int(_raw_port)
+except ValueError:
+    print(
+        f"Ошибка: MCP_PORT={_raw_port!r} — должен быть числом (1–65535)",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if not 1 <= MCP_PORT <= 65535:
+    print(
+        f"Ошибка: MCP_PORT={MCP_PORT} вне диапазона 1–65535",
+        file=sys.stderr,
+    )
+    sys.exit(1)
 
 # ==================== Режим ====================
 
@@ -122,10 +186,12 @@ def validate_config():
 
     logger = logging.getLogger("data_mcp")
     logger.info(
-        "Config loaded | mode=%s | sources=%s | write_schemas=%s",
+        "Config loaded | mode=%s | sources=%s | write_schemas=%s | http=%s:%s",
         mcp_mode,
         ",".join(sorted(enabled)),
         WRITE_SCHEMAS or "(readonly)",
+        MCP_HOST,
+        MCP_PORT,
     )
 
 

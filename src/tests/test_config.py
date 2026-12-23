@@ -131,3 +131,69 @@ class TestLogging:
             _reload_config()
             from data_mcp.core.config import LOG_ENABLED
             assert LOG_ENABLED is True, f"LOG_ENABLED={value!r} should enable logging"
+
+
+class TestEnvFile:
+    """Загрузка конфигурации из env-файла DATA_MCP_ENV."""
+
+    def test_env_file_enables_source(self, env_cleanup, tmp_path):
+        env_file = tmp_path / "data-mcp.env"
+        env_file.write_text(
+            "# Комментарий\n"
+            "ORACLE_JDBC_JAR=/fake/ojdbc.jar\n"
+            "ORACLE_JDBC_URL=jdbc:oracle:thin:@localhost:1521:xe\n"
+            "ORACLE_USER=env_user\n"
+            'ORACLE_PASSWORD="env_pass"\n',
+            encoding="utf-8",
+        )
+        os.environ["DATA_MCP_ENV"] = str(env_file)
+        _reload_config()
+        from data_mcp.core.config import validate_config, USER, PASSWORD
+        validate_config()  # не должен упасть
+        assert USER == "env_user"
+        assert PASSWORD == "env_pass"  # кавычки обрезаны
+
+    def test_real_env_wins_over_file(self, env_cleanup, tmp_path):
+        env_file = tmp_path / "data-mcp.env"
+        env_file.write_text("ORACLE_USER=from_file\n", encoding="utf-8")
+        os.environ["DATA_MCP_ENV"] = str(env_file)
+        os.environ["ORACLE_USER"] = "from_env"
+        _reload_config()
+        from data_mcp.core.config import USER
+        assert USER == "from_env"
+
+    def test_missing_env_file_is_not_fatal(self, env_cleanup, tmp_path):
+        os.environ["DATA_MCP_ENV"] = str(tmp_path / "nope.env")
+        _reload_config()  # не должен упасть
+        from data_mcp.core.config import MCP_PORT
+        assert MCP_PORT == 8000
+
+    def test_empty_data_mcp_env_is_noop(self, env_cleanup):
+        os.environ["DATA_MCP_ENV"] = ""
+        _reload_config()  # не должен упасть
+
+
+class TestServerSettings:
+    def test_defaults(self, readonly_env):
+        _reload_config()
+        from data_mcp.core.config import MCP_HOST, MCP_PORT
+        assert MCP_HOST == "127.0.0.1"
+        assert MCP_PORT == 8000
+
+    def test_custom_host_port(self, readonly_env):
+        os.environ["MCP_HOST"] = "0.0.0.0"
+        os.environ["MCP_PORT"] = "9123"
+        _reload_config()
+        from data_mcp.core.config import MCP_HOST, MCP_PORT
+        assert MCP_HOST == "0.0.0.0"
+        assert MCP_PORT == 9123
+
+    def test_invalid_port_exits(self, readonly_env):
+        os.environ["MCP_PORT"] = "not-a-number"
+        with pytest.raises(SystemExit):
+            _reload_config()
+
+    def test_port_out_of_range_exits(self, readonly_env):
+        os.environ["MCP_PORT"] = "70000"
+        with pytest.raises(SystemExit):
+            _reload_config()

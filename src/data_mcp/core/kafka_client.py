@@ -2,6 +2,9 @@
 Ленивый клиент Kafka (kafka-python-ng).
 Клиент создаётся при первом обращении, импорт библиотеки — ленивый,
 чтобы тесты работали без установленной библиотеки и брокера.
+
+KafkaConsumer не thread-safe — все операции с ним сериализуются
+через consumer_lock() (HTTP-сервер обслуживает несколько сессий).
 """
 import logging
 import threading
@@ -15,6 +18,9 @@ _lock = threading.Lock()
 _consumer = None  # kafka.KafkaConsumer
 _producer = None  # kafka.KafkaProducer
 
+# KafkaConsumer не потокобезопасен: assign/seek/poll — только под этим локом.
+consumer_lock = threading.RLock()
+
 
 def _import_kafka():
     """Ленивый импорт kafka-python-ng."""
@@ -25,6 +31,15 @@ def _import_kafka():
         raise RuntimeError(
             "Для работы с Kafka установите зависимость: pip install kafka-python-ng"
         ) from e
+
+
+def _wrap_connection_error(e: Exception) -> RuntimeError:
+    """Превращает ошибки Kafka в внятное сообщение с адресом брокера."""
+    return RuntimeError(
+        f"Не удалось подключиться к Kafka ({KAFKA_BOOTSTRAP_SERVERS}): {e}\n"
+        f"Проверьте, что брокер запущен и адрес в KAFKA_BOOTSTRAP_SERVERS "
+        f"доступен (например: nc -z localhost 9092)."
+    )
 
 
 def get_consumer():
@@ -39,12 +54,15 @@ def get_consumer():
     with _lock:
         if _consumer is None:
             kafka = _import_kafka()
-            _consumer = kafka.KafkaConsumer(
-                bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-                group_id=None,
-                auto_offset_reset="earliest",
-                enable_auto_commit=False,
-            )
+            try:
+                _consumer = kafka.KafkaConsumer(
+                    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+                    group_id=None,
+                    auto_offset_reset="earliest",
+                    enable_auto_commit=False,
+                )
+            except Exception as e:
+                raise _wrap_connection_error(e) from e
             logger.info(f"Kafka consumer created: {KAFKA_BOOTSTRAP_SERVERS}")
     return _consumer
 
@@ -57,9 +75,12 @@ def get_producer():
     with _lock:
         if _producer is None:
             kafka = _import_kafka()
-            _producer = kafka.KafkaProducer(
-                bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-            )
+            try:
+                _producer = kafka.KafkaProducer(
+                    bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+                )
+            except Exception as e:
+                raise _wrap_connection_error(e) from e
             logger.info(f"Kafka producer created: {KAFKA_BOOTSTRAP_SERVERS}")
     return _producer
 

@@ -5,6 +5,7 @@ JDBC-соединение с PostgreSQL.
 import jaydebeapi
 
 from data_mcp.core.config import PG_JDBC_JAR, PG_JDBC_URL, PG_USER, PG_PASSWORD
+from data_mcp.db.connection import _connect
 
 
 def get_connection(autocommit: bool = True) -> jaydebeapi.Connection:
@@ -13,11 +14,8 @@ def get_connection(autocommit: bool = True) -> jaydebeapi.Connection:
         "user": PG_USER,
         "password": PG_PASSWORD,
     }
-    conn = jaydebeapi.connect(
-        "org.postgresql.Driver",
-        PG_JDBC_URL,
-        props,
-        PG_JDBC_JAR,
+    conn = _connect(
+        "org.postgresql.Driver", PG_JDBC_JAR, PG_JDBC_URL, props, "PostgreSQL", "POSTGRES"
     )
     conn.autocommit = autocommit
     return conn

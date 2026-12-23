@@ -23,6 +23,66 @@ pip install -e .
 pip install -e ".[test]"
 ```
 
+## Режим сервера (рекомендуется)
+
+По умолчанию data-mcp — **постоянный HTTP-сервер** (streamable-http) на `127.0.0.1:8000/mcp`.
+Один инстанс обслуживает все MCP-сессии: JVM с JDBC-драйверами греется один раз
+(~100 МБ платятся один раз, а не на каждую сессию клиента).
+
+### Запуск вручную
+
+```bash
+DATA_MCP_ENV=~/.config/data-mcp/data-mcp.env data-mcp
+```
+
+Все настройки берутся из env-файла `DATA_MCP_ENV` (формат `KEY=VALUE`, см. шаблон ниже);
+реальные переменные окружения имеют приоритет над файлом.
+
+### Автозапуск через launchd (при логине на маке)
+
+```bash
+scripts/install-launchd.sh
+```
+
+Скрипт:
+1. Создаёт шаблон env-файла `~/.config/data-mcp/data-mcp.env` (chmod 600) — **заполни его** настройками источников и запусти скрипт ещё раз.
+2. Устанавливает LaunchAgent `com.anullspace.data-mcp` (`RunAtLoad` + `KeepAlive`) — сервер поднимается при логине и перезапускается при падении.
+3. Логи: `~/Library/Logs/data-mcp.{out,err}.log`.
+
+Управление:
+
+```bash
+launchctl print gui/$(id -u)/com.anullspace.data-mcp   # статус
+launchctl kickstart -k gui/$(id -u)/com.anullspace.data-mcp  # рестарт
+scripts/install-launchd.sh --uninstall                 # удалить
+```
+
+> Нюанс launchd: user-агент стартует при **логине** пользователя, а не при включении мака до логина.
+
+### Подключение клиентов
+
+В конфиге MCP-клиента укажи URL вместо команды:
+
+```json
+{
+  "mcp": {
+    "data": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8000/mcp"
+    }
+  }
+}
+```
+
+Сервер слушает только `127.0.0.1` — снаружи недоступен, авторизация не требуется.
+Для другого адреса/порта: `MCP_HOST` / `MCP_PORT` (в env-файле сервера).
+
+### Ошибки
+
+- Порт занят — при старте выводится понятная ошибка с командами `lsof`/`launchctl` для поиска и остановки старого инстанса.
+- Нет JAR / БД недоступна / Kafka не отвечает — инструмент вернёт сообщение с причиной и подсказкой, какие переменные проверить (`ORACLE_JDBC_JAR`, `ORACLE_JDBC_URL` и т.д.).
+- Ни один источник не настроен — сервер не стартует с перечислением обязательных переменных.
+
 ## Источники данных
 
 Источник включается автоматически, если заданы **все** его обязательные переменные окружения. partially-настроенный источник отключается с предупреждением (чтобы, например, унаследованный из shell `ORACLE_PASSWORD` не включал Oracle случайно).
@@ -55,6 +115,9 @@ pip install -e ".[test]"
 
 | Переменная | Обязательная | По умолчанию | Описание |
 |---|---|---|---|
+| `DATA_MCP_ENV` | Нет | — | Путь к env-файлу с настройками (KEY=VALUE); окружение имеет приоритет |
+| `MCP_HOST` | Нет | `127.0.0.1` | Адрес HTTP-сервера |
+| `MCP_PORT` | Нет | `8000` | Порт HTTP-сервера |
 | `MCP_MODE` | Нет | `readonly` | Режим работы: `readonly` или `readwrite` |
 | `LOG_ENABLED` | Нет | `false` | **Выключатель логов.** `false` — файловые логи и аудит не пишутся вообще |
 | `AUDIT_ENABLED` | Нет | `true` | Аудит DML/PLSQL-операций (действует только при `LOG_ENABLED=true`) |
@@ -138,55 +201,25 @@ pip install -e ".[test]"
 | `kafka_produce(topic, messages, dry_run)` | Отправка сообщений (JSON-сериализация key/value) |
 
 Транзакции Oracle и PostgreSQL **независимы** — можно держать активную транзакцию в обеих базах одновременно.
+В серверном режиме транзакции изолированы по MCP-сессиям: каждая сессия клиента видит только свои транзакции.
 
 ## Примеры
 
-### opencode.json — все источники сразу
+### opencode.json — подключение к серверу
 
 ```json
 {
   "mcp": {
     "data": {
-      "type": "local",
-      "command": ["data-mcp"],
-      "enabled": true,
-      "environment": {
-        "ORACLE_JDBC_JAR": "/path/to/ojdbc8.jar",
-        "ORACLE_JDBC_URL": "jdbc:oracle:thin:@localhost:1521:xe",
-        "ORACLE_USER": "myuser",
-        "ORACLE_PASSWORD": "mypassword",
-        "WRITE_SCHEMAS": "HR,OE",
-        "POSTGRES_JDBC_JAR": "/path/to/postgresql-42.7.3.jar",
-        "POSTGRES_JDBC_URL": "jdbc:postgresql://localhost:5432/mydb",
-        "POSTGRES_USER": "pguser",
-        "POSTGRES_PASSWORD": "pgpassword",
-        "POSTGRES_WRITE_SCHEMAS": "public",
-        "KAFKA_BOOTSTRAP_SERVERS": "localhost:9092",
-        "MCP_MODE": "readwrite",
-        "LOG_ENABLED": "false"
-      }
+      "type": "remote",
+      "url": "http://127.0.0.1:8000/mcp"
     }
   }
 }
 ```
 
-### Только Kafka
-
-```json
-{
-  "mcp": {
-    "kafka": {
-      "type": "local",
-      "command": ["data-mcp"],
-      "enabled": true,
-      "environment": {
-        "KAFKA_BOOTSTRAP_SERVERS": "localhost:9092",
-        "MCP_MODE": "readonly"
-      }
-    }
-  }
-}
-```
+Настройки источников задаются на стороне сервера (env-файл `~/.config/data-mcp/data-mcp.env`),
+а не в конфиге клиента.
 
 ### Использование инструментов
 
@@ -221,7 +254,7 @@ pg_delete_rows("public", "users", where={"id": 5}, dry_run=True)
 - **SQL-инъекции:** Все DML-операции используют параметризованные запросы (`?` placeholders). `execute_query` проверяет, что запрос начинается с `SELECT`, не содержит `;` и запрещённых ключевых слов (включая `COPY` для PG).
 - **Валидация идентификаторов:** Имена схем/таблиц проверяются по правилам БД (Oracle: 1-30 символов `A-Za-z0-9_$#`; PostgreSQL: 1-63 символа `A-Za-z0-9_`).
 - **Лимиты строк:** `MAX_WRITE_ROWS` ограничивает UPDATE/DELETE, `INSERT_BATCH_SIZE` — вставку, `DEFAULT_ROW_LIMIT`/`KAFKA_CONSUME_LIMIT` — чтение.
-- **Транзакции:** Автоматический ROLLBACK при ошибке в DML-операции; авто-rollback по `TRANSACTION_IDLE_TIMEOUT`.
+- **Транзакции:** Автоматический ROLLBACK при ошибке в DML-операции; авто-rollback по `TRANSACTION_IDLE_TIMEOUT`. В серверном режиме состояние транзакций изолировано по MCP-сессиям — параллельные клиенты не видят и не рвут транзакции друг друга.
 - **Аудит:** DML/PLSQL/produce-операции логируются в `mcp_audit.log` — только при `LOG_ENABLED=true` и `AUDIT_ENABLED=true`.
 - **Логи по умолчанию выключены:** `LOG_ENABLED=false` — ни один файл не создаётся.
 - **Таймауты:** `QUERY_TIMEOUT` прерывает долгие запросы и чтение Kafka.
@@ -238,6 +271,9 @@ pytest -v
 Тесты не требуют реальной БД, JVM или Kafka-брокера: все соединения мокаются.
 
 ## FAQ
+
+**Почему сервер, а не запуск на каждую MCP-сессию?**
+JVM с JDBC-драйверами стоит ~100 МБ. При per-сессийном запуске каждая сессия клиента платила эту память заново. Постоянный сервер платит один раз и греет JVM заранее.
 
 **Oracle 10g не поддерживает LISTAGG, PIVOT, OFFSET/FETCH?**
 Верно. Для конкатенации строк используй `XMLAGG` или `SYS_CONNECT_BY_PATH`. Для пагинации — `ROWNUM`. Для LEFT JOIN — синтаксис `(+)`.

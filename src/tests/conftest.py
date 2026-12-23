@@ -1,7 +1,24 @@
 import os
 import sys
+import tempfile
 import pytest
 from unittest.mock import MagicMock, patch
+
+
+_fake_jar_path = None
+
+
+def fake_jar() -> str:
+    """
+    Реальный (пустой) файл вместо JDBC-драйвера:
+    обёртки соединений проверяют существование JAR на диске.
+    """
+    global _fake_jar_path
+    if _fake_jar_path is None or not os.path.isfile(_fake_jar_path):
+        fd, path = tempfile.mkstemp(suffix=".jar", prefix="data_mcp_fake_")
+        os.close(fd)
+        _fake_jar_path = path
+    return _fake_jar_path
 
 
 @pytest.fixture(autouse=True)
@@ -9,6 +26,7 @@ def env_cleanup():
     """Сбрасывает тестовые env vars до дефолтных значений."""
     test_keys = [
         "MCP_MODE", "WRITE_SCHEMAS",
+        "MCP_HOST", "MCP_PORT", "DATA_MCP_ENV",
         "ORACLE_JDBC_JAR", "ORACLE_JDBC_URL",
         "ORACLE_USER", "ORACLE_PASSWORD",
         "DEFAULT_ROW_LIMIT", "INSERT_BATCH_SIZE", "MAX_WRITE_ROWS",
@@ -33,7 +51,7 @@ def env_cleanup():
 def readonly_env(env_cleanup):
     """Окружение: readonly режим, JDBC vars заданы."""
     os.environ["MCP_MODE"] = "readonly"
-    os.environ["ORACLE_JDBC_JAR"] = "/fake/ojdbc.jar"
+    os.environ["ORACLE_JDBC_JAR"] = fake_jar()
     os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@localhost:1521:xe"
     os.environ["ORACLE_USER"] = "test_user"
     os.environ["ORACLE_PASSWORD"] = "test_pass"
@@ -44,7 +62,7 @@ def readwrite_env(env_cleanup):
     """Окружение: readwrite режим, WRITE_SCHEMAS заданы."""
     os.environ["MCP_MODE"] = "readwrite"
     os.environ["WRITE_SCHEMAS"] = "TESTSCHEMA,OTHERSCHEMA"
-    os.environ["ORACLE_JDBC_JAR"] = "/fake/ojdbc.jar"
+    os.environ["ORACLE_JDBC_JAR"] = fake_jar()
     os.environ["ORACLE_JDBC_URL"] = "jdbc:oracle:thin:@localhost:1521:xe"
     os.environ["ORACLE_USER"] = "test_user"
     os.environ["ORACLE_PASSWORD"] = "test_pass"
@@ -79,7 +97,7 @@ def reset_kafka_clients():
 def pg_env(env_cleanup):
     """Окружение: PostgreSQL настроен, readonly режим."""
     os.environ["MCP_MODE"] = "readonly"
-    os.environ["POSTGRES_JDBC_JAR"] = "/fake/postgresql.jar"
+    os.environ["POSTGRES_JDBC_JAR"] = fake_jar()
     os.environ["POSTGRES_JDBC_URL"] = "jdbc:postgresql://localhost:5432/testdb"
     os.environ["POSTGRES_USER"] = "pg_user"
     os.environ["POSTGRES_PASSWORD"] = "pg_pass"
@@ -90,7 +108,7 @@ def pg_readwrite_env(env_cleanup):
     """Окружение: PostgreSQL + readwrite режим, POSTGRES_WRITE_SCHEMAS заданы."""
     os.environ["MCP_MODE"] = "readwrite"
     os.environ["POSTGRES_WRITE_SCHEMAS"] = "public,analytics"
-    os.environ["POSTGRES_JDBC_JAR"] = "/fake/postgresql.jar"
+    os.environ["POSTGRES_JDBC_JAR"] = fake_jar()
     os.environ["POSTGRES_JDBC_URL"] = "jdbc:postgresql://localhost:5432/testdb"
     os.environ["POSTGRES_USER"] = "pg_user"
     os.environ["POSTGRES_PASSWORD"] = "pg_pass"

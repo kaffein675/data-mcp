@@ -151,8 +151,9 @@ class TestIdleTimeout:
         from data_mcp.db import transaction as txn_mod
         mock_conn = MagicMock()
         txn_mod.start_transaction("oracle", "TESTSCHEMA", _connect_factory(mock_conn))
-        # Искусственно старим транзакцию
-        txn_mod._active_txns["oracle"].started_at = time.monotonic() - 10
+        # Искусственно старим транзакцию текущей сессии
+        key = (txn_mod._SHARED_SESSION, "oracle")
+        txn_mod._active_txns[key].started_at = time.monotonic() - 10
         with pytest.raises(RuntimeError, match="таймаут"):
             txn_mod.check_txn_idle_timeout("oracle")
         assert txn_mod.get_active_connection("oracle") is None
@@ -173,3 +174,82 @@ class TestIdleTimeout:
         _reload_for_txn()
         from data_mcp.db import transaction as txn_mod
         txn_mod.check_txn_idle_timeout("oracle")  # не должен бросить
+
+
+class TestSessionIsolation:
+    """Транзакции разных MCP-сессий не мешают друг другу."""
+
+    def test_two_sessions_independent(self, readwrite_env):
+        _reload_for_txn()
+        from data_mcp.db import transaction as txn_mod
+
+        conn_a, conn_b = MagicMock(), MagicMock()
+        current = {"id": "session-a"}
+        with patch.object(txn_mod, "_current_session_id", lambda: current["id"]):
+            txn_mod.start_transaction("oracle", "SCHEMA_A", _connect_factory(conn_a))
+            current["id"] = "session-b"
+            txn_mod.start_transaction("oracle", "SCHEMA_B", _connect_factory(conn_b))
+
+            # Видим только свои транзакции
+            assert txn_mod.get_active_connection("oracle") is conn_b
+            assert txn_mod.get_active_schema("oracle") == "SCHEMA_B"
+
+            txn_mod.commit_transaction("oracle")
+            assert txn_mod.get_active_connection("oracle") is None
+
+            # Сессия A не пострадала от commit'а сессии B
+            current["id"] = "session-a"
+            assert txn_mod.get_active_connection("oracle") is conn_a
+            conn_a.rollback.assert_not_called()
+            conn_a.commit.assert_not_called()
+            txn_mod.rollback_transaction("oracle")
+            conn_a.rollback.assert_called_once()
+
+    def test_same_session_double_begin_rollback(self, readwrite_env):
+        """Повторный begin в той же сессии откатывает предыдущую транзакцию."""
+        _reload_for_txn()
+        from data_mcp.db import transaction as txn_mod
+
+        conn1, conn2 = MagicMock(), MagicMock()
+        conns = [conn1, conn2]
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-x"):
+            txn_mod.start_transaction("oracle", "S1", lambda: conns.pop(0))
+            txn_mod.start_transaction("oracle", "S2", lambda: conns.pop(0))
+            conn1.rollback.assert_called_once()
+            assert txn_mod.get_active_connection("oracle") is conn2
+
+    def test_idle_timeout_other_session_cleaned_without_error(self, readwrite_env):
+        """Просроченная транзакция чужой сессии чистится молча, свою не трогаем."""
+        os.environ["TRANSACTION_IDLE_TIMEOUT"] = "1"
+        _reload_for_txn()
+        from data_mcp.db import transaction as txn_mod
+
+        stale_conn, fresh_conn = MagicMock(), MagicMock()
+        # Старая транзакция сессии A (уже просрочена)
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-a"):
+            txn_mod.start_transaction("oracle", "STALE", _connect_factory(stale_conn))
+            txn_mod._active_txns[("session-a", "oracle")].started_at = (
+                time.monotonic() - 10
+            )
+        # Свежая транзакция сессии B
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-b"):
+            txn_mod.start_transaction("oracle", "FRESH", _connect_factory(fresh_conn))
+            # Проверка сессии B не бросает и чистит сессию A
+            txn_mod.check_txn_idle_timeout("oracle")
+            assert txn_mod.get_active_connection("oracle") is fresh_conn
+            stale_conn.rollback.assert_called_once()
+            fresh_conn.rollback.assert_not_called()
+
+    def test_commit_without_begin_is_per_session(self, readwrite_env):
+        """У сессии без транзакции commit бросает ValueError, чужая не трогается."""
+        _reload_for_txn()
+        from data_mcp.db import transaction as txn_mod
+
+        conn_a = MagicMock()
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-a"):
+            txn_mod.start_transaction("oracle", "S", _connect_factory(conn_a))
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-b"):
+            with pytest.raises(ValueError):
+                txn_mod.commit_transaction("oracle")
+        with patch.object(txn_mod, "_current_session_id", lambda: "session-a"):
+            assert txn_mod.get_active_connection("oracle") is conn_a

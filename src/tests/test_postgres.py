@@ -26,9 +26,10 @@ class TestPgConnection:
     def test_connect_uses_postgres_driver(self, pg_env):
         _reload_for_pg()
         from data_mcp.db.postgres import get_connection
+        from tests.conftest import fake_jar
 
         mock_conn = MagicMock()
-        with patch("data_mcp.db.postgres.jaydebeapi.connect", return_value=mock_conn) as mock_connect:
+        with patch("data_mcp.db.connection.jaydebeapi.connect", return_value=mock_conn) as mock_connect:
             conn = get_connection()
 
         assert conn is mock_conn
@@ -37,14 +38,14 @@ class TestPgConnection:
         assert args[1] == "jdbc:postgresql://localhost:5432/testdb"
         assert args[2]["user"] == "pg_user"
         assert args[2]["password"] == "pg_pass"
-        assert args[3] == "/fake/postgresql.jar"
+        assert args[3] == fake_jar()
 
     def test_autocommit_param(self, pg_env):
         _reload_for_pg()
         from data_mcp.db.postgres import get_connection
 
         mock_conn = MagicMock()
-        with patch("data_mcp.db.postgres.jaydebeapi.connect", return_value=mock_conn):
+        with patch("data_mcp.db.connection.jaydebeapi.connect", return_value=mock_conn):
             get_connection(autocommit=False)
 
         assert mock_conn.autocommit is False
