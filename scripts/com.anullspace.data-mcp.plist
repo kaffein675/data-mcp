@@ -6,10 +6,10 @@
     <string>com.anullspace.data-mcp</string>
     <key>ProgramArguments</key>
     <array>
-        <string>__REPO_DIR__/.venv/bin/data-mcp</string>
+        <string>__BIN__</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>__REPO_DIR__</string>
+    <string>__HOME__</string>
     <key>EnvironmentVariables</key>
     <dict>
         <key>DATA_MCP_CONFIG</key>

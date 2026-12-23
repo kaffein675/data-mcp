@@ -10,6 +10,7 @@ PLIST_DST="$HOME/Library/LaunchAgents/$LABEL.plist"
 CONFIG_DIR="$HOME/.config/data-mcp"
 CONFIG_FILE="$CONFIG_DIR/config.yaml"
 OLD_ENV_FILE="$CONFIG_DIR/data-mcp.env"
+BIN="$HOME/.local/bin/data-mcp"
 DOMAIN="gui/$(id -u)"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
@@ -19,10 +20,17 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     exit 0
 fi
 
-if [[ ! -x "$REPO_DIR/.venv/bin/data-mcp" ]]; then
-    echo "Ошибка: нет .venv/bin/data-mcp в $REPO_DIR." >&2
-    echo "Установи зависимости: cd $REPO_DIR && .venv/bin/pip install -e '.[test]'" >&2
-    exit 1
+# Бинарник ставится через pipx (изолированный venv вне репозитория)
+if [[ ! -x "$BIN" ]]; then
+    if command -v pipx >/dev/null 2>&1; then
+        echo "Бинарник не найден — ставлю data-mcp через pipx..."
+        pipx install "$REPO_DIR" || { echo "Ошибка: pipx install не удался." >&2; exit 1; }
+    else
+        echo "Ошибка: нет $BIN и нет pipx." >&2
+        echo "Установи бинарник: pipx install $REPO_DIR" >&2
+        echo "или pip install pipx && pipx install $REPO_DIR" >&2
+        exit 1
+    fi
 fi
 
 # Конфиг с настройками источников (создаётся один раз, не перезаписывается)
@@ -104,10 +112,22 @@ EOF
 fi
 
 # Генерируем plist из шаблона с подстановкой путей
-sed -e "s|__REPO_DIR__|$REPO_DIR|g" -e "s|__HOME__|$HOME|g" "$PLIST_SRC" > "$PLIST_DST"
+sed -e "s|__BIN__|$BIN|g" -e "s|__HOME__|$HOME|g" "$PLIST_SRC" > "$PLIST_DST"
 
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-launchctl bootstrap "$DOMAIN" "$PLIST_DST"
+# После bootout домен освобождается не мгновенно — bootstrap может
+# поймать "Input/output error"; ретраим с паузами.
+for attempt in 1 2 3 4 5; do
+    if launchctl bootstrap "$DOMAIN" "$PLIST_DST" 2>/dev/null; then
+        break
+    fi
+    if [[ $attempt -eq 5 ]]; then
+        echo "Ошибка: не удалось загрузить агент $LABEL." >&2
+        echo "Попробуй вручную: launchctl bootstrap $DOMAIN $PLIST_DST" >&2
+        exit 1
+    fi
+    sleep 2
+done
 launchctl kickstart -k "$DOMAIN/$LABEL"
 
 echo "Агент $LABEL установлен и перезапущен."

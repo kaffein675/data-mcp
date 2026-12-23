@@ -13,11 +13,21 @@ MCP-сервер для подключения AI-агентов к источн
 
 ## Установка
 
+### Бинарник через pipx (рекомендуется)
+
+Изолированный venv вне репозитория, бинарник в `~/.local/bin/data-mcp`:
+
 ```bash
-pip install -e .
+pipx install .
 ```
 
-Для разработки с тестами:
+Обновление после изменений кода:
+
+```bash
+pipx install --force .
+```
+
+### Из исходников (разработка)
 
 ```bash
 pip install -e ".[test]"
@@ -107,9 +117,10 @@ scripts/install-launchd.sh
 ```
 
 Скрипт:
-1. Создаёт шаблон конфига `~/.config/data-mcp/config.yaml` (chmod 600) — **заполни его** настройками источников и запусти скрипт ещё раз.
-2. Устанавливает LaunchAgent `com.anullspace.data-mcp` (`RunAtLoad` + `KeepAlive`) — сервер поднимается при логине и перезапускается при падении.
-3. Логи: `~/Library/Logs/data-mcp.{out,err}.log`.
+1. Если нет `~/.local/bin/data-mcp` — ставит пакет через `pipx install .` (нужен pipx; `brew install pipx`).
+2. Создаёт шаблон конфига `~/.config/data-mcp/config.yaml` (chmod 600) — **заполни его** настройками источников и запусти скрипт ещё раз.
+3. Устанавливает LaunchAgent `com.anullspace.data-mcp` (`RunAtLoad` + `KeepAlive`) — сервер поднимается при логине и перезапускается при падении. Plist указывает на `~/.local/bin/data-mcp`, репозиторий для работы не нужен.
+4. Логи: `~/Library/Logs/data-mcp.{out,err}.log`.
 
 Управление:
 
